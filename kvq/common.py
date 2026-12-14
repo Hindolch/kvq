@@ -2,7 +2,7 @@
 
 Memory model: VRAM = idle + weights + overhead + KV, with weights = GGUF file size, KV per token
 = L * H_kv * head_dim * (s_k + s_v), the architecture read from config.json, and the GPU's size, idle and
-overhead from kvq/laptop_gpu.json (fitted by the earlier llm-sizer project on this laptop; provenance inside).
+overhead from kvq/laptop_gpu.json (fitted on earlier runs on this laptop; provenance inside).
 """
 
 from __future__ import annotations

@@ -1,7 +1,6 @@
 """Model architecture from config.json, and the constants of llama.cpp's KV allocation.
 
-Architecture numbers are read from each model's config.json, never hardcoded. Carried over from the earlier
-llm-sizer project (https://github.com/Hindolch/llm-sizer/tree/llm-sizer-final), trimmed to what kvq uses.
+Architecture numbers are read from each model's config.json, never hardcoded.
 """
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from pathlib import Path
 from kvq.harness.common import DEFAULT_MODELS_DIR, model_dir
 
 MIB = 2**20
-LLAMA_CPP_CTX_PAD = 256  # b13171 pads each slot's context up to a multiple of 256 (see NOTES.md)
+LLAMA_CPP_CTX_PAD = 256  # b13171 pads each slot's context up to a multiple of 256 (logged as n_ctx_slot)
 
 
 # ---------------------------------------------------------------- architecture

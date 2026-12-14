@@ -13,5 +13,5 @@
     "overhead_bytes": -114050080.0,
     "n_configs": 9
   },
-  "provenance": "idle_mib and overhead_bytes were fitted by the earlier llm-sizer project on this laptop (median of loaded - idle - weights - KV over 9 Qwen2.5-1.5B configs, llama.cpp b13171). Inputs and fit: results/laptop/bench.csv and results/derived/calibration.json at https://github.com/Hindolch/llm-sizer/tree/llm-sizer-final"
+  "provenance": "idle_mib and overhead_bytes were fitted on this laptop before the kvq runs, from 9 Qwen2.5-1.5B configs (Q4_K_M / Q8_0 / F16 x 1 / 4 / 8 users, llama.cpp b13171): overhead = median of loaded - idle - weights - KV; idle = GPU memory in use before the server starts."
 }

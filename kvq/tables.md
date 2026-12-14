@@ -1,8 +1,8 @@
 ## answer
 
-- **How much it buys:** on the 4 GB GTX 1650, Phi-3.5-mini (Q4_K_M, 32 KV heads, 393,216 B of KV per token at f16) starts and answers at up to 2k tokens with an f16 KV cache, 4k with q8_0 (2.0x), 8k with q4_0 (4.0x), 6k with K q8_0 / V q4_0 (3.0x) (largest grid point that loaded and generated; grid steps are 2k-8k apart). The memory model, written down before the runs, predicted 4,608 / 8,704 / 16,640 / 11,520 tokens; the real limits lie below the first failing grid points (4k / 6k / 12k / 8k), so it overestimated by at least 1.1-1.4x. At most of those failing points the KV cache itself was allocated and the context-sized compute buffer after it was not.
-- **What it costs:** WikiText-2 perplexity vs f16 (5.932): q8_0 -0.01%, q4_0 +2.08%, K q8_0 / V q4_0 +0.26%. Needle exact match (9 probes each): f16 9/9 at 2k; q8_0 9/9 at 2k, 9/9 at 4k; q4_0 9/9 at 2k, 9/9 at 8k; K q8_0 / V q4_0 9/9 at 2k, 9/9 at 6k. Decode speed at 2k vs f16 (29.3 tok/s): q8_0 -17.0%, q4_0 -23.8%, K q8_0 / V q4_0 -20.6%.
-- **When it matters:** only when the KV cache, not the weights, fills the GPU. Qwen2.5-3B uses grouped-query attention (2 KV heads, 36,864 B/token at f16, 10.7x less than Phi-3.5-mini); with a plain f16 cache it already reached 32k (the top of the grid and its 32k position limit), so quantizing its cache buys it no usable context on this GPU. For a full-MHA model like Phi-3.5-mini it moves the context window from 2k to 8k tokens. Quantized caches also decoded 17-24% slower at 2k on this GPU, so use them only when the context you need does not fit at f16.
+- **Buys:** Phi-3.5-mini's usable context on a 4 GB GPU goes 2k (f16) → 4k (q8_0) → 8k (q4_0), 4x.
+- **Costs:** perplexity -0.01% with q8_0, +2.08% with q4_0 (+0.26% if K stays q8_0); needle test 63/63 correct at every KV type and length; decode 17-24% slower.
+- **Matters:** only when the KV cache fills the GPU. Qwen2.5-3B (grouped-query attention, 11x smaller KV) already fits 32k at f16, so quantizing buys it nothing.
 
 ## fit
 
@@ -16,6 +16,8 @@
 | Qwen2.5-3B | q8_0 | 19,584 | 32k | 32k (whole grid) | 2,796 | -4.6% |  |
 | Qwen2.5-3B | q4_0 | 10,368 | 32k | 32k (whole grid) | 2,508 | -5.1% |  |
 | Qwen2.5-3B | K q8_0 / V q4_0 | 14,976 | 32k | 32k (whole grid) | 2,652 | -4.8% |  |
+
+The memory model (written before the runs) was too optimistic for every Phi-3.5-mini KV type: it predicted 4,608 / 8,704 / 16,640 / 11,520 tokens, but 4k / 6k / 12k / 8k already failed, an overestimate of at least 1.1-1.4x. At most failing points the KV cache itself was allocated; the compute buffer that llama.cpp reserves after it, which also grows with context, was what ran out. The model's constant overhead does not capture that buffer.
 
 ## quality
 

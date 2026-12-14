@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 import statistics as st
 from pathlib import Path
 
@@ -294,76 +295,51 @@ def table_quality(ppl, needle, decode, kvs) -> str:
 
 
 def answer(preds, fit, ppl, needle, decode, kvs) -> str:
+    """Three short lines; details live in the tables below them."""
     phi, qwen = MAIN, MODELS[1]
-    f16 = ("f16", "f16")
+    f16, q8, q4 = ("f16", "f16"), ("q8_0", "q8_0"), ("q4_0", "q4_0")
     mx = {kv: measured_max(fit, phi["id"], kv)["max_ok"] for kv in kvs}
-    base = mx.get(f16)
-    parts = []
-    for kv in kvs:
-        if kv == f16 or not mx.get(kv):
-            continue
-        mult = f" ({mx[kv] / base:.1f}x)" if base else ""
-        parts.append(f"{fmt_ctx(mx[kv])} with {kv_label(*kv)}{mult}")
-    b1 = (f"**How much it buys:** on the 4 GB GTX 1650, {phi['label']} (Q4_K_M, 32 KV heads, "
-          f"{int(preds[(phi['id'], *f16)]['kv_bytes_per_token']):,} B of KV per token at f16) starts and answers at "
-          f"up to {fmt_ctx(base)} tokens with an f16 KV cache, " + ", ".join(parts) +
-          " (largest grid point that loaded and generated; grid steps are 2k-8k apart).")
-    pred_parts = [f"{int(preds[(phi['id'], *kv)]['predicted_max_ctx']):,}" for kv in kvs if mx.get(kv)]
-    ff = {kv: measured_max(fit, phi["id"], kv)["first_fail"] for kv in kvs if mx.get(kv)}
-    over = [int(preds[(phi['id'], *kv)]['predicted_max_ctx']) / f for kv, f in ff.items() if f]
-    if over and len(over) == len(ff):
-        b1 += (f" The memory model, written down before the runs, predicted {' / '.join(pred_parts)} tokens; the "
-               f"real limits lie below the first failing grid points ({' / '.join(fmt_ctx(f) for f in ff.values())}), "
-               f"so it overestimated by at least {min(over):.1f}-{max(over):.1f}x. At most of those failing points the "
-               "KV cache itself was allocated and the context-sized compute buffer after it was not.")
+    pp = {kvkey(r): float(r["ppl"]) for r in ppl if r["status"] == "ok"}
+    tok = {kv: st.median(decode_stats(decode, kv)) for kv in kvs if decode_stats(decode, kv)}
+    nd = [c for kv in kvs for _, c in needle_cells(needle, kv).values()]
 
-    bp = next((float(r["ppl"]) for r in ppl if kvkey(r) == f16 and r["status"] == "ok"), None)
-    cost = []
-    for kv in kvs:
-        if kv == f16:
-            continue
-        r = next((r for r in ppl if kvkey(r) == kv and r["status"] == "ok"), None)
-        if r and bp:
-            cost.append(f"{kv_label(*kv)} {(float(r['ppl']) / bp - 1) * 100:+.2f}%")
-    needles = []
-    for kv in kvs:
-        c = needle_cells(needle, kv)
-        if c:
-            needles.append(f"{kv_label(*kv)} " + ", ".join(f"{sum(v.values())}/{len(v)} at {fmt_ctx(ctx)}"
-                                                             for ctx, v in c.values()))
-    bt = decode_stats(decode, f16)
-    speed = []
-    for kv in kvs:
-        t = decode_stats(decode, kv)
-        if kv != f16 and t and bt:
-            speed.append(f"{kv_label(*kv)} {(st.median(t) / st.median(bt) - 1) * 100:+.1f}%")
-    b2 = "**What it costs:** "
-    b2 += (f"WikiText-2 perplexity vs f16 ({bp:.3f}): " + ", ".join(cost or ["n/a"]) + ". ") if bp else \
-        "perplexity not measured. "
-    b2 += ("Needle exact match (9 probes each): " + "; ".join(needles) + ". ") if needles else "needle not measured. "
-    b2 += (f"Decode speed at 2k vs f16 ({st.median(bt):.1f} tok/s): " + ", ".join(speed or ["n/a"]) + ".") if bt \
-        else "decode speed not measured."
+    def dppl(kv):
+        return f"{(pp[kv] / pp[f16] - 1) * 100:+.2f}%" if kv in pp and f16 in pp else "n/a"
 
-    qf = measured_max(fit, qwen["id"], f16)
-    qp = preds[(qwen["id"], *f16)]
-    ratio = int(preds[(phi['id'], *f16)]['kv_bytes_per_token']) / int(qp['kv_bytes_per_token'])
-    b3 = (f"**When it matters:** only when the KV cache, not the weights, fills the GPU. {qwen['label']} uses "
-          f"grouped-query attention (2 KV heads, {int(qp['kv_bytes_per_token']):,} B/token at f16, {ratio:.1f}x less "
-          f"than {phi['label']}); with a plain f16 cache it already "
-          + (f"reached {fmt_ctx(qf['max_ok'])}" + (" (the top of the grid and its 32k position limit)"
-                                                    if qf["max_ok"] == CTX_GRID[-1] else "")
-             if qf["max_ok"] else ("did not fit" if qf["n"] else "(not measured)")) +
-          ", so quantizing its cache buys it no usable context on this GPU. For a full-MHA model like "
-          f"{phi['label']} it moves the context window from {fmt_ctx(base)} to "
-          f"{fmt_ctx(max(v for v in mx.values() if v) if any(mx.values()) else None)} tokens.")
-    deltas = [st.median(decode_stats(decode, kv)) / st.median(bt) - 1 for kv in kvs
-              if kv != f16 and bt and decode_stats(decode, kv)]
-    if deltas and max(deltas) < 0:
-        b3 += (f" Quantized caches also decoded {-max(deltas) * 100:.0f}-{-min(deltas) * 100:.0f}% slower at 2k on "
-               "this GPU, so use them only when the context you need does not fit at f16.")
-    elif deltas:
-        b3 += (f" Decode speed at 2k changed by {min(deltas) * 100:+.0f}% to {max(deltas) * 100:+.0f}% vs f16.")
-    return "\n".join(f"- {b}" for b in (b1, b2, b3))
+    best = max((v for v in mx.values() if v), default=None)
+    buys = " → ".join(f"{fmt_ctx(mx[kv])} ({kv_label(*kv)})" for kv in (f16, q8, q4) if mx.get(kv))
+    b1 = (f"**Buys:** {phi['label']}'s usable context on a 4 GB GPU goes {buys}"
+          + (f", {best / mx[f16]:.0f}x." if best and mx.get(f16) else "."))
+
+    asym = ("q8_0", "q4_0")
+    slow = [tok[kv] / tok[f16] - 1 for kv in tok if kv != f16] if f16 in tok else []
+    b2 = (f"**Costs:** perplexity {dppl(q8)} with q8_0, {dppl(q4)} with q4_0"
+          + (f" ({dppl(asym)} if K stays q8_0)" if asym in pp else "")
+          + (f"; needle test {sum(sum(c.values()) for c in nd)}/{sum(len(c) for c in nd)} correct at every KV type and length" if nd else "")
+          + (f"; decode {-max(slow) * 100:.0f}-{-min(slow) * 100:.0f}% slower." if slow and max(slow) < 0 else "."))
+
+    qf = measured_max(fit, qwen["id"], f16)["max_ok"]
+    ratio = int(preds[(phi["id"], *f16)]["kv_bytes_per_token"]) / int(preds[(qwen["id"], *f16)]["kv_bytes_per_token"])
+    b3 = (f"**Matters:** only when the KV cache fills the GPU. {qwen['label']} (grouped-query attention, "
+          f"{ratio:.0f}x smaller KV) already fits {fmt_ctx(qf)} at f16, so quantizing buys it nothing.")
+    return "\n".join(f"- {x}" for x in (b1, b2, b3))
+
+
+def fit_note(preds, fit, kvs) -> str:
+    phi = MAIN
+    rows = []
+    for kv in kvs:
+        mm = measured_max(fit, phi["id"], kv)
+        if mm["first_fail"]:
+            rows.append((int(preds[(phi["id"], *kv)]["predicted_max_ctx"]), mm["first_fail"]))
+    if not rows:
+        return ""
+    over = [p / f for p, f in rows]
+    return (f"The memory model (written before the runs) was too optimistic for every {phi['label']} KV type: it "
+            f"predicted {' / '.join(f'{p:,}' for p, _ in rows)} tokens, but {' / '.join(fmt_ctx(f) for _, f in rows)} "
+            f"already failed, an overestimate of at least {min(over):.1f}-{max(over):.1f}x. At most failing points the "
+            "KV cache itself was allocated; the compute buffer that llama.cpp reserves after it, which also grows with "
+            "context, was what ran out. The model's constant overhead does not capture that buffer.")
 
 
 def inject(readme: Path, blocks: dict[str, str]) -> None:
@@ -380,6 +356,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--no-readme", action="store_true")
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8")
     preds, fit, ppl, needle, decode = load()
     if not preds:
         raise SystemExit("no kvq/predictions.csv")
@@ -388,7 +365,8 @@ def main(argv: list[str] | None = None) -> int:
     fig1(preds, fit, FIGURES / "fig1_vram_vs_ctx.png")
     fig2(ppl, needle, kvs, FIGURES / "fig2_quality.png")
     fig3(decode, kvs, FIGURES / "fig3_decode.png")
-    blocks = {"answer": answer(preds, fit, ppl, needle, decode, kvs), "fit": table_fit(preds, fit),
+    blocks = {"answer": answer(preds, fit, ppl, needle, decode, kvs),
+              "fit": table_fit(preds, fit) + "\n\n" + fit_note(preds, fit, kvs),
               "quality": table_quality(ppl, needle, decode, kvs)}
     (KVQ_DIR / "tables.md").write_text("\n\n".join(f"## {k}\n\n{v}" for k, v in blocks.items()) + "\n",
                                        encoding="utf-8")
