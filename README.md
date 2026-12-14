@@ -1,134 +1,164 @@
 # kvq: what KV-cache quantization buys on a 4 GB GPU
 
-**Question.** On a small GPU, the KV cache limits how much text an LLM can handle. How much context does
-KV-cache quantization buy on a 4 GB GPU, what does it cost in quality and speed, and when does it matter?
+While a language model reads and writes text, it keeps a key and a value vector for every token, in every layer.
+This is the KV cache. It grows linearly with context length, and on a small GPU it runs out of room long before the
+model's own context limit does. llama.cpp can store the cache at lower precision. This project measures what that
+is worth on a 4 GB laptop GPU:
 
-## Answer
+> **How much context does KV-cache quantization buy on a 4 GB GPU, what does it cost in quality and speed, and when
+> does it matter?**
 
-*Phi-3.5-mini Q4_K_M on a 4 GB GTX 1650. Generated from the CSVs by `python -m kvq.report`.*
+## The answer
+
+*Phi-3.5-mini on a 4 GB GTX 1650. Every number below is generated from the result files by `kvq/report.py`.*
 
 <!-- BEGIN generated:answer -->
-- **Buys:** Phi-3.5-mini's usable context on a 4 GB GPU goes 2k (f16) → 4k (q8_0) → 8k (q4_0), 4x.
-- **Costs:** perplexity -0.01% with q8_0, +2.08% with q4_0 (+0.26% if K stays q8_0); needle test 63/63 correct at every KV type and length; decode 17-24% slower.
-- **Matters:** only when the KV cache fills the GPU. Qwen2.5-3B (grouped-query attention, 11x smaller KV) already fits 32k at f16, so quantizing buys it nothing.
+- **Buys:** Phi-3.5-mini's usable context on a 4 GB GPU goes 2k (16-bit) → 4k (8-bit) → 8k (4-bit), 4x.
+- **Costs:** perplexity -0.01% at 8-bit, +2.08% at 4-bit (+0.26% if keys stay 8-bit); needle test 63/63 at every setting and length; generation 17-24% slower.
+- **Matters:** only when the KV cache fills the GPU. Qwen2.5-3B (grouped-query attention, 11x smaller cache) already fits 32k uncompressed, so quantizing buys it nothing.
 <!-- END generated:answer -->
 
 ## Setup
 
-| | |
-|---|---|
-| GPU | GTX 1650 laptop, 4096 MiB ([`kvq/laptop_gpu.json`](kvq/laptop_gpu.json), with the source of each spec) |
-| Engine | llama.cpp b13171 `llama-server` / `llama-perplexity`, `-ngl 99 -fit off -fa on`, 1 slot |
-| Main model | Phi-3.5-mini-instruct Q4_K_M ([bartowski GGUF](https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF)); full multi-head attention, 32 KV heads x 96 dims x 32 layers |
-| Control | Qwen2.5-3B-Instruct Q4_K_M (official Qwen GGUF); grouped-query attention, 2 KV heads x 128 dims x 36 layers |
-| KV types | `f16`, `q8_0`, `q4_0` for both K and V, plus K `q8_0` / V `q4_0` |
-| Context grid | 2k, 4k, 6k, 8k, 12k, 16k, 24k, 32k |
+Everything runs on one laptop GPU, a GTX 1650 with 4 GB, using llama.cpp (build b13171). Every model layer is on
+the GPU, one user is served at a time, and flash attention is on in every run, so the cache setting is the only thing
+that changes. llama.cpp requires flash attention for a compressed value cache.
 
-Architecture comes from each model's `config.json` (`kvq.harness.memory.load_arch`); weights are the GGUF file size.
+Two models were picked because their caches differ by an order of magnitude:
 
-**Memory model** (bytes per element: f16 = 2, q8_0 = 34/32 = 1.0625, q4_0 = 18/32 = 0.5625):
+- **Phi-3.5-mini** (3.8B parameters, the main subject) stores keys and values for all 32 of its attention heads,
+  as in the original Transformer.
+- **Qwen2.5-3B** (the control) uses grouped-query attention: its heads share just 2 sets of keys and values.
 
-    VRAM = idle + weights + overhead + L x H_kv x head_dim x (s_k + s_v) x ctx      (ctx padded to 256)
+Both use the same 4-bit weight format (Q4_K_M), so their weights are a similar size and the difference lies in the
+cache. Four cache settings were tested:
 
-`idle` (158 MiB) and `overhead` (-109 MiB) come from [`kvq/laptop_gpu.json`](kvq/laptop_gpu.json): fitted on
-earlier Qwen2.5-1.5B runs on this laptop with the same llama.cpp build. `python -m kvq.predict` wrote
-[`kvq/predictions.csv`](kvq/predictions.csv) before any experiment ran; `exp_maxctx.py` refuses to start without it.
+| setting | llama.cpp type | bytes per stored number |
+|---|---|---|
+| 16-bit (default) | `f16` | 2 |
+| 8-bit | `q8_0` | 1.0625 (blocks of 32 values share one scale) |
+| 4-bit | `q4_0` | 0.5625 |
+| 8-bit K / 4-bit V | `q8_0` keys, `q4_0` values | 1.0625 for keys, 0.5625 for values |
 
-**Experiments**
+The cache needs `layers x KV heads x head size x 2 (keys and values) x bytes per number` per token of context. The
+architecture numbers come from each model's `config.json`.
 
-1. `python -m kvq.exp_maxctx --part fit`: each model x KV type x ctx, launch the server, record ok / OOM, VRAM
-   after load, and whether an 8-token request succeeds. A point counts as "fits" only if both hold.
-2. `python -m kvq.exp_maxctx --part decode`: Phi-3.5 at ctx 2048, 1 user, 1536-token prompt, 256 output tokens,
-   3 reps x 4 requests (`kvq.harness.bench.run_reps`).
-3. `python -m kvq.exp_quality --part ppl`: `llama-perplexity` on WikiText-2 raw test, `-c 2048 --chunks 40`.
-4. `python -m kvq.exp_quality --part needle`: 3 needles (a `WORD-1234` code in a sentence) x depths 10/50/90 %
-   in WikiText-2 text, at ctx 2k and at the largest grid ctx that KV type fitted. Score = the first `WORD-1234`
-   in the reply equals the needle's code.
+## Experiments
 
-Every result row records `cache_type_k`, `cache_type_v` and `flash_attn`.
+**Prediction first.** Before the GPU was touched, a simple memory model predicted the longest context each setting
+would fit. It uses the weights' file size, the cache formula above, and the memory in use and fixed overhead measured
+earlier on this laptop. The predictions were written to [`kvq/predictions.csv`](kvq/predictions.csv) and left
+unchanged afterwards, so they can be checked against the measurements.
+
+1. **What fits.** For each model and cache setting, the server was started at 2k, 4k, 6k, 8k, 12k, 16k, 24k and 32k
+   tokens of context. A length counts as fitting only if the server started without running out of memory *and*
+   then answered a short request. GPU memory was recorded after loading.
+2. **Quality (Phi only).** Two tests. *Perplexity* measures how well the model predicts real text: lower is better, and
+   it was computed on the WikiText-2 test set in 40 windows of 2,048 tokens. The *needle test* hides a short code
+   ("The access code for the north warehouse is TUNDRA-3958") at 10%, 50% or 90% of the way into a long WikiText
+   passage and asks for it back. It uses 3 codes x 3 positions, at 2k and at the longest context each setting fits.
+   An answer counts only if it contains exactly the right code.
+3. **Speed (Phi only).** Generation speed at 2k context for one user, with a 1,536-token prompt and 256 generated
+   tokens, repeated 3 times per setting.
 
 ## Results
 
-### What fits
+### 1. How much context it buys
 
-![VRAM vs context](kvq/figures/fig1_vram_vs_ctx.png)
+![GPU memory vs context length](kvq/figures/fig1_vram_vs_ctx.png)
 
 <!-- BEGIN generated:fit -->
-| model | KV type | KV bytes/token | predicted max ctx | measured max ctx (grid) | VRAM at that ctx (MiB) | predicted vs measured VRAM | allocation that failed at the next point |
-|---|---|---|---|---|---|---|---|
-| Phi-3.5-mini | f16 | 393,216 | 4,608 | 2k (OOM at 4k) | 3,294 | -5.9% | 1,536 MiB (KV cache) |
-| Phi-3.5-mini | q8_0 | 208,896 | 8,704 | 4k (OOM at 6k) | 3,354 | -6.2% | 108 MiB (compute buffer, after KV fit) |
-| Phi-3.5-mini | q4_0 | 110,592 | 16,640 | 8k (OOM at 12k) | 3,454 | -7.5% | 186 MiB (compute buffer, after KV fit) |
-| Phi-3.5-mini | K q8_0 / V q4_0 | 159,744 | 11,520 | 6k (OOM at 8k) | 3,500 | -6.7% | 134 MiB (compute buffer, after KV fit) |
-| Qwen2.5-3B | f16 | 36,864 | 32k | 32k (whole grid) | 3,326 | -3.5% |  |
-| Qwen2.5-3B | q8_0 | 19,584 | 32k | 32k (whole grid) | 2,796 | -4.6% |  |
-| Qwen2.5-3B | q4_0 | 10,368 | 32k | 32k (whole grid) | 2,508 | -5.1% |  |
-| Qwen2.5-3B | K q8_0 / V q4_0 | 14,976 | 32k | 32k (whole grid) | 2,652 | -4.8% |  |
+| model | KV cache | cache per token | predicted limit | measured limit | GPU memory at the limit | what ran out next |
+|---|---|---|---|---|---|---|
+| Phi-3.5-mini | 16-bit | 384 KiB | 4,608 | 2k | 3,294 MiB | at 4k: the cache itself (1,536 MiB) |
+| Phi-3.5-mini | 8-bit | 204 KiB | 8,704 | 4k | 3,354 MiB | at 6k: working buffer (108 MiB) after the cache fit |
+| Phi-3.5-mini | 4-bit | 108 KiB | 16,640 | 8k | 3,454 MiB | at 12k: working buffer (186 MiB) after the cache fit |
+| Phi-3.5-mini | 8-bit K / 4-bit V | 156 KiB | 11,520 | 6k | 3,500 MiB | at 8k: working buffer (134 MiB) after the cache fit |
+| Qwen2.5-3B | 16-bit | 36.0 KiB | 32k | 32k (whole range) | 3,326 MiB |  |
+| Qwen2.5-3B | 8-bit | 19.1 KiB | 32k | 32k (whole range) | 2,796 MiB |  |
+| Qwen2.5-3B | 4-bit | 10.1 KiB | 32k | 32k (whole range) | 2,508 MiB |  |
+| Qwen2.5-3B | 8-bit K / 4-bit V | 14.6 KiB | 32k | 32k (whole range) | 2,652 MiB |  |
 
-The memory model (written before the runs) was too optimistic for every Phi-3.5-mini KV type: it predicted 4,608 / 8,704 / 16,640 / 11,520 tokens, but 4k / 6k / 12k / 8k already failed, an overestimate of at least 1.1-1.4x. At most failing points the KV cache itself was allocated; the compute buffer that llama.cpp reserves after it, which also grows with context, was what ran out. The model's constant overhead does not capture that buffer.
+With an uncompressed cache, Phi-3.5-mini fits only 2k tokens: its weights take 2,282 MiB, and every 1,000 tokens of context add another 375 MiB of cache. Each halving of the cache roughly doubles the context that fits: 4k with 8-bit, 6k with 8-bit K / 4-bit V, 8k with 4-bit.
+
+The memory model, written down before any run, was too optimistic every time: it predicted 4,608 / 8,704 / 16,640 / 11,520 tokens, yet 4k / 6k / 12k / 8k already failed (at least 1.1-1.4x too high). At 3 of 4 of those failing points the cache itself fit, and what failed was the working buffer llama.cpp reserves after it, which also grows with context. The model treats that buffer as a constant.
 <!-- END generated:fit -->
 
-### What it costs
+### 2. What it costs in quality
 
-![Perplexity and needle grid](kvq/figures/fig2_quality.png)
-
-![Decode speed](kvq/figures/fig3_decode.png)
+![Perplexity and needle test](kvq/figures/fig2_quality.png)
 
 <!-- BEGIN generated:quality -->
-| KV type | perplexity | vs f16 | needle @ 2k | needle @ max fit | decode tok/s | vs f16 |
-|---|---|---|---|---|---|---|
-| f16 | 5.932 ± 0.069 | +0.00% | 9/9 @ 2k |  | 29.3 | +0.0% |
-| q8_0 | 5.931 ± 0.069 | -0.01% | 9/9 @ 2k | 9/9 @ 4k | 24.3 | -17.0% |
-| q4_0 | 6.055 ± 0.070 | +2.08% | 9/9 @ 2k | 9/9 @ 8k | 22.3 | -23.8% |
-| K q8_0 / V q4_0 | 5.947 ± 0.069 | +0.26% | 9/9 @ 2k | 9/9 @ 6k | 23.3 | -20.6% |
+An 8-bit cache is free: perplexity moved -0.01%. A 4-bit cache costs +2.08%, and most of that comes from the keys: keeping keys at 8 bits and compressing only the values to 4 bits costs +0.26%, so about 87% of the 4-bit loss is due to the keys. The needle test found every needle at every cache type and length, so none of these settings breaks retrieval at the contexts that fit.
+
+| KV cache | perplexity | change vs 16-bit | needles found at 2k | needles found at longest fit |
+|---|---|---|---|---|
+| 16-bit | 5.932 | +0.00% | 9/9 |  |
+| 8-bit | 5.931 | -0.01% | 9/9 | 9/9 at 4k |
+| 4-bit | 6.055 | +2.08% | 9/9 | 9/9 at 8k |
+| 8-bit K / 4-bit V | 5.947 | +0.26% | 9/9 | 9/9 at 6k |
 <!-- END generated:quality -->
+
+### 3. What it costs in speed
+
+![Generation speed](kvq/figures/fig3_decode.png)
+
+<!-- BEGIN generated:speed -->
+Generating a token reads all the weights plus the whole cache. At this context (about 1,670 cached tokens) the 16-bit cache is 22% of those bytes, so if speed followed memory traffic a 4-bit cache would decode about 18% faster. It decoded 24% slower. The likely reason is that on this GPU, which has no tensor cores, unpacking the compressed cache inside the attention kernel costs more time than the memory traffic saves; that was not measured directly.
+
+| KV cache | bytes read per generated token (est.) | tokens/s | change vs 16-bit |
+|---|---|---|---|
+| 16-bit | 2.84 GiB | 29.3 | +0.0% |
+| 8-bit | 2.55 GiB | 24.3 | -17.0% |
+| 4-bit | 2.40 GiB | 22.3 | -23.8% |
+| 8-bit K / 4-bit V | 2.48 GiB | 23.3 | -20.6% |
+<!-- END generated:speed -->
+
+### 4. When it matters
+
+<!-- BEGIN generated:arch -->
+Phi-3.5-mini stores keys and values for all 32 of its attention heads; Qwen2.5-3B stores them for only 2 heads that the others share (grouped-query attention). That design choice shrinks the cache 10.7x, while 4-bit quantization shrinks it 3.6x. Qwen2.5-3B's uncompressed cache is still 3.0x smaller per token than Phi-3.5-mini's 4-bit one, so it reaches 32k uncompressed while Phi-3.5-mini stops at 8k even with its best setting. Quantizing Qwen2.5-3B's cache saves memory it does not need.
+<!-- END generated:arch -->
 
 ## Limitations
 
-- One GPU (a 4 GB Turing laptop part), one engine build, one sample per grid point. "Max ctx" is the largest
-  **grid** point that fit, so the true limit lies between it and the next grid point.
-- Perplexity uses 40 chunks of 2048 tokens (~82k tokens) at ctx 2048: it measures the cache's effect at short
-  context only. The long-context quality signal is the needle test, which has 9 probes per cell: it catches
-  breakage, not small degradations.
-- The perplexity "±" is `llama-perplexity`'s uncertainty of each mean over tokens. Every KV type reads the same
-  tokens, so the differences between them are paired and far tighter than the overlapping error bars suggest; a
-  paired test (e.g. `llama-perplexity --kl-divergence` against f16 logits) was not run.
-- The needle is a synthetic retrieval task in WikiText text; it says little about reasoning over long documents.
-- Decode speed is measured at 2k context only, where KV reads are a small part of each step; the speed effect at
-  long context is not measured.
-- The memory model's `overhead` was fitted on another model (Qwen2.5-1.5B) without forced flash attention; its
-  error here is reported, not tuned away.
-
-## Repo map
-
-| path | role |
-|---|---|
-| [`kvq/predict.py`](kvq/predict.py) | memory-model predictions -> `kvq/predictions.csv`, written once, before the runs |
-| [`kvq/exp_maxctx.py`](kvq/exp_maxctx.py) | fit sweep (model x KV type x ctx) and the Phi decode bench |
-| [`kvq/exp_quality.py`](kvq/exp_quality.py) | WikiText-2 perplexity and needle-in-a-haystack |
-| [`kvq/report.py`](kvq/report.py) | figures, [`kvq/tables.md`](kvq/tables.md), and the generated blocks in this README |
-| [`kvq/common.py`](kvq/common.py) | experiment matrix, bytes per element, memory model |
-| [`kvq/harness/`](kvq/harness/) | llama-server launcher (OOM as a result), NVML memory reads, streaming bench, CSV I/O, config.json architecture |
-| [`kvq/download.py`](kvq/download.py) | configs, tokenizers, GGUFs, WikiText-2 |
-| [`kvq/results/`](kvq/results/) | raw CSVs and every server / perplexity log |
-| [`tests/`](tests/) | GPU-free tests against a mock llama-server |
+- **One GPU, one engine build, one run per point.** A "measured limit" is the longest *tested* length that fit; the
+  true limit lies somewhere before the next tested length.
+- **Perplexity was measured at 2,048 tokens only.** It shows the cache's effect on short text. At long context the only
+  quality check is the needle test, and with 9 questions per cell it can catch outright failures, not small losses.
+- **The perplexity differences are small next to their error bars.** The bars are the uncertainty of each average on
+  its own. All settings were scored on the same text, so their differences are tighter than the overlap suggests,
+  but no paired comparison (such as a KL divergence against the 16-bit outputs) was run.
+- **The needle test is synthetic.** Finding a planted code says little about reasoning over long documents.
+- **Speed was measured at 2k context only.** Even there the cache is a sizeable share of the bytes read per
+  generated token (see result 3). At longer context its share grows, so the speed ranking could change there, and that was not
+  tested.
+- **The memory model's fixed overhead came from another model** (Qwen2.5-1.5B) on this laptop. Its errors are reported
+  as measured, not tuned away.
 
 ## Reproduce
 
-Windows laptop with an NVIDIA GPU; Python 3.12 venv, nothing installed globally.
+Windows with an NVIDIA GPU and Python 3.12; everything installs into a local `.venv`.
 
 ```bash
 uv venv --python 3.12 .venv && .venv\Scripts\pip install -r requirements.txt
 # llama.cpp b13171: llama-b13171-bin-win-cuda-12.4-x64.zip + cudart-llama-bin-win-cuda-12.4-x64.zip -> bin\llama-b13171\
-# NVIDIA Control Panel: CUDA - Sysmem Fallback Policy = Prefer No Sysmem Fallback (otherwise OOM is hidden)
-.venv\Scripts\python -m pytest                      # GPU-free
-.venv\Scripts\python -m kvq.download                # models/ and data/ (gitignored)
-.venv\Scripts\python -m kvq.predict                 # predictions first (refuses to overwrite)
-.venv\Scripts\python -m kvq.exp_maxctx              # fit sweep, then Phi decode bench
-.venv\Scripts\python -m kvq.exp_quality             # perplexity, then needle (needs maxctx.csv)
-.venv\Scripts\python -m kvq.report                  # figures, kvq/tables.md, the generated blocks above
+# NVIDIA Control Panel: CUDA - Sysmem Fallback Policy = Prefer No Sysmem Fallback (otherwise out-of-memory is hidden)
+.venv\Scripts\python -m pytest                 # GPU-free tests against a mock server
+.venv\Scripts\python -m kvq.download           # models and WikiText-2
+.venv\Scripts\python -m kvq.predict            # predictions, before any run
+.venv\Scripts\python -m kvq.exp_maxctx         # what fits, then generation speed
+.venv\Scripts\python -m kvq.exp_quality        # perplexity, then the needle test
+.venv\Scripts\python -m kvq.report             # figures, tables and the numbers in this README
 ```
 
-Sources: Phi-3.5 config/tokenizer from `microsoft/Phi-3.5-mini-instruct`, GGUF from
-`bartowski/Phi-3.5-mini-instruct-GGUF`; Qwen2.5-3B from `Qwen/Qwen2.5-3B-Instruct` and `Qwen/Qwen2.5-3B-Instruct-GGUF`;
-WikiText-2 `wiki.test.raw` from `https://huggingface.co/datasets/ggml-org/ci/resolve/main/wikitext-2-raw-v1.zip`.
+| where | what |
+|---|---|
+| [`kvq/results/`](kvq/results/) | raw measurements (CSV) and the log of every server run |
+| [`kvq/predictions.csv`](kvq/predictions.csv) | the predictions, written before the runs |
+| [`kvq/`](kvq/) | the experiments, the memory model and the report |
+| [`kvq/harness/`](kvq/harness/) | starting llama-server, reading GPU memory, timing requests |
+| [`tests/`](tests/) | tests that run without a GPU |
+
+Models: Phi-3.5-mini-instruct (`microsoft/Phi-3.5-mini-instruct`; GGUF from `bartowski/Phi-3.5-mini-instruct-GGUF`)
+and Qwen2.5-3B-Instruct (`Qwen/Qwen2.5-3B-Instruct`, `Qwen/Qwen2.5-3B-Instruct-GGUF`). Text: WikiText-2 raw test set.

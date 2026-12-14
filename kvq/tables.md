@@ -1,29 +1,48 @@
 ## answer
 
-- **Buys:** Phi-3.5-mini's usable context on a 4 GB GPU goes 2k (f16) → 4k (q8_0) → 8k (q4_0), 4x.
-- **Costs:** perplexity -0.01% with q8_0, +2.08% with q4_0 (+0.26% if K stays q8_0); needle test 63/63 correct at every KV type and length; decode 17-24% slower.
-- **Matters:** only when the KV cache fills the GPU. Qwen2.5-3B (grouped-query attention, 11x smaller KV) already fits 32k at f16, so quantizing buys it nothing.
+- **Buys:** Phi-3.5-mini's usable context on a 4 GB GPU goes 2k (16-bit) → 4k (8-bit) → 8k (4-bit), 4x.
+- **Costs:** perplexity -0.01% at 8-bit, +2.08% at 4-bit (+0.26% if keys stay 8-bit); needle test 63/63 at every setting and length; generation 17-24% slower.
+- **Matters:** only when the KV cache fills the GPU. Qwen2.5-3B (grouped-query attention, 11x smaller cache) already fits 32k uncompressed, so quantizing buys it nothing.
 
 ## fit
 
-| model | KV type | KV bytes/token | predicted max ctx | measured max ctx (grid) | VRAM at that ctx (MiB) | predicted vs measured VRAM | allocation that failed at the next point |
-|---|---|---|---|---|---|---|---|
-| Phi-3.5-mini | f16 | 393,216 | 4,608 | 2k (OOM at 4k) | 3,294 | -5.9% | 1,536 MiB (KV cache) |
-| Phi-3.5-mini | q8_0 | 208,896 | 8,704 | 4k (OOM at 6k) | 3,354 | -6.2% | 108 MiB (compute buffer, after KV fit) |
-| Phi-3.5-mini | q4_0 | 110,592 | 16,640 | 8k (OOM at 12k) | 3,454 | -7.5% | 186 MiB (compute buffer, after KV fit) |
-| Phi-3.5-mini | K q8_0 / V q4_0 | 159,744 | 11,520 | 6k (OOM at 8k) | 3,500 | -6.7% | 134 MiB (compute buffer, after KV fit) |
-| Qwen2.5-3B | f16 | 36,864 | 32k | 32k (whole grid) | 3,326 | -3.5% |  |
-| Qwen2.5-3B | q8_0 | 19,584 | 32k | 32k (whole grid) | 2,796 | -4.6% |  |
-| Qwen2.5-3B | q4_0 | 10,368 | 32k | 32k (whole grid) | 2,508 | -5.1% |  |
-| Qwen2.5-3B | K q8_0 / V q4_0 | 14,976 | 32k | 32k (whole grid) | 2,652 | -4.8% |  |
+| model | KV cache | cache per token | predicted limit | measured limit | GPU memory at the limit | what ran out next |
+|---|---|---|---|---|---|---|
+| Phi-3.5-mini | 16-bit | 384 KiB | 4,608 | 2k | 3,294 MiB | at 4k: the cache itself (1,536 MiB) |
+| Phi-3.5-mini | 8-bit | 204 KiB | 8,704 | 4k | 3,354 MiB | at 6k: working buffer (108 MiB) after the cache fit |
+| Phi-3.5-mini | 4-bit | 108 KiB | 16,640 | 8k | 3,454 MiB | at 12k: working buffer (186 MiB) after the cache fit |
+| Phi-3.5-mini | 8-bit K / 4-bit V | 156 KiB | 11,520 | 6k | 3,500 MiB | at 8k: working buffer (134 MiB) after the cache fit |
+| Qwen2.5-3B | 16-bit | 36.0 KiB | 32k | 32k (whole range) | 3,326 MiB |  |
+| Qwen2.5-3B | 8-bit | 19.1 KiB | 32k | 32k (whole range) | 2,796 MiB |  |
+| Qwen2.5-3B | 4-bit | 10.1 KiB | 32k | 32k (whole range) | 2,508 MiB |  |
+| Qwen2.5-3B | 8-bit K / 4-bit V | 14.6 KiB | 32k | 32k (whole range) | 2,652 MiB |  |
 
-The memory model (written before the runs) was too optimistic for every Phi-3.5-mini KV type: it predicted 4,608 / 8,704 / 16,640 / 11,520 tokens, but 4k / 6k / 12k / 8k already failed, an overestimate of at least 1.1-1.4x. At most failing points the KV cache itself was allocated; the compute buffer that llama.cpp reserves after it, which also grows with context, was what ran out. The model's constant overhead does not capture that buffer.
+With an uncompressed cache, Phi-3.5-mini fits only 2k tokens: its weights take 2,282 MiB, and every 1,000 tokens of context add another 375 MiB of cache. Each halving of the cache roughly doubles the context that fits: 4k with 8-bit, 6k with 8-bit K / 4-bit V, 8k with 4-bit.
+
+The memory model, written down before any run, was too optimistic every time: it predicted 4,608 / 8,704 / 16,640 / 11,520 tokens, yet 4k / 6k / 12k / 8k already failed (at least 1.1-1.4x too high). At 3 of 4 of those failing points the cache itself fit, and what failed was the working buffer llama.cpp reserves after it, which also grows with context. The model treats that buffer as a constant.
 
 ## quality
 
-| KV type | perplexity | vs f16 | needle @ 2k | needle @ max fit | decode tok/s | vs f16 |
-|---|---|---|---|---|---|---|
-| f16 | 5.932 ± 0.069 | +0.00% | 9/9 @ 2k |  | 29.3 | +0.0% |
-| q8_0 | 5.931 ± 0.069 | -0.01% | 9/9 @ 2k | 9/9 @ 4k | 24.3 | -17.0% |
-| q4_0 | 6.055 ± 0.070 | +2.08% | 9/9 @ 2k | 9/9 @ 8k | 22.3 | -23.8% |
-| K q8_0 / V q4_0 | 5.947 ± 0.069 | +0.26% | 9/9 @ 2k | 9/9 @ 6k | 23.3 | -20.6% |
+An 8-bit cache is free: perplexity moved -0.01%. A 4-bit cache costs +2.08%, and most of that comes from the keys: keeping keys at 8 bits and compressing only the values to 4 bits costs +0.26%, so about 87% of the 4-bit loss is due to the keys. The needle test found every needle at every cache type and length, so none of these settings breaks retrieval at the contexts that fit.
+
+| KV cache | perplexity | change vs 16-bit | needles found at 2k | needles found at longest fit |
+|---|---|---|---|---|
+| 16-bit | 5.932 | +0.00% | 9/9 |  |
+| 8-bit | 5.931 | -0.01% | 9/9 | 9/9 at 4k |
+| 4-bit | 6.055 | +2.08% | 9/9 | 9/9 at 8k |
+| 8-bit K / 4-bit V | 5.947 | +0.26% | 9/9 | 9/9 at 6k |
+
+## speed
+
+Generating a token reads all the weights plus the whole cache. At this context (about 1,670 cached tokens) the 16-bit cache is 22% of those bytes, so if speed followed memory traffic a 4-bit cache would decode about 18% faster. It decoded 24% slower. The likely reason is that on this GPU, which has no tensor cores, unpacking the compressed cache inside the attention kernel costs more time than the memory traffic saves; that was not measured directly.
+
+| KV cache | bytes read per generated token (est.) | tokens/s | change vs 16-bit |
+|---|---|---|---|
+| 16-bit | 2.84 GiB | 29.3 | +0.0% |
+| 8-bit | 2.55 GiB | 24.3 | -17.0% |
+| 4-bit | 2.40 GiB | 22.3 | -23.8% |
+| 8-bit K / 4-bit V | 2.48 GiB | 23.3 | -20.6% |
+
+## arch
+
+Phi-3.5-mini stores keys and values for all 32 of its attention heads; Qwen2.5-3B stores them for only 2 heads that the others share (grouped-query attention). That design choice shrinks the cache 10.7x, while 4-bit quantization shrinks it 3.6x. Qwen2.5-3B's uncompressed cache is still 3.0x smaller per token than Phi-3.5-mini's 4-bit one, so it reaches 32k uncompressed while Phi-3.5-mini stops at 8k even with its best setting. Quantizing Qwen2.5-3B's cache saves memory it does not need.

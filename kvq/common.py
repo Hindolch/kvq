@@ -43,8 +43,12 @@ MODELS = [
 MAIN = MODELS[0]
 
 
+BITS = {"f16": "16-bit", "q8_0": "8-bit", "q4_0": "4-bit"}
+
+
 def kv_label(k: str, v: str) -> str:
-    return k if k == v else f"K {k} / V {v}"
+    """Reader-facing name: '16-bit', '8-bit', '4-bit', or '8-bit K / 4-bit V'."""
+    return BITS[k] if k == v else f"{BITS[k]} K / {BITS[v]} V"
 
 
 def gguf_path(model: dict, models_dir: Path = DEFAULT_MODELS_DIR) -> Path:
