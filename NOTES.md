@@ -83,3 +83,29 @@ Each entry: what the PRD assumed, what the installed software actually does, and
   `env.json` records `build_variant`. Overhead measured under `no_vmm` may differ slightly from the laptop's VMM build.
 - `CUDA_DEVICE_ORDER=PCI_BUS_ID` is now set with `CUDA_VISIBLE_DEVICES=0`, so llama.cpp's device 0 is the GPU NVML
   samples (index 0). nvidia-smi still lists both GPUs; `env.json` calls that `gpus_on_host`.
+
+## Calculator (M3)
+- `config.json` has no parameter-count field, so P is computed from it (`count_params`). It matches the published totals
+  exactly: Qwen2.5-1.5B = 1,543,714,304, Qwen2.5-3B = 3,085,938,688 (tests show the arithmetic).
+- Weights: GGUF file size (all shards) when known, else P × bits/weight. F16 = 16 and Q8_0 = 8.5 come from
+  the block layout (32 int8 + one fp16 scale = 34 bytes per 32 weights). Q4_K_M has no single nominal value, so it is fitted from the real
+  files.
+- KV uses llama.cpp's padded per-slot context (`n_ctx_slot` from the log, or `ceil(ctx/256)*256`).
+- Decode model: KV bytes read per sequence per step = KV/token × (prompt + output/2), the average context during
+  decode. For `size`/`recommend` at a target context, the full context is used, which is conservative.
+- Fit: eta = median over all 1.5B ok configs of measured `req_tok_s_p50` ÷ predicted at eta=1; overhead = median of
+  (loaded − idle) − weights − allocated KV. 3B rows are never used for fitting.
+- Fit/no-fit: predicted footprint + idle ≤ usable VRAM. Usable VRAM is `measured_total_mib` from nvidia-smi where we
+  ran (T4 15360 MiB, laptop 4096 MiB), else the spec `vram_gb` × 1024 MiB.
+- **Open issue for M5:** on the M1 laptop run (1.5B Q4_K_M, c=1) the fitted overhead is only ~3 MiB: footprint
+  1090 MiB against a 1066 MiB file + 21 MiB KV. The likely cause is that llama.cpp keeps the input token-embedding table in host RAM,
+  so the GPU holds less than the file, which cancels out the CUDA context and compute buffers. If so, the overhead will
+  differ by quant and model, because the embedding share differs. The full grid will show it; the holdout VRAM error is
+  reported either way.
+- eta on that run: 0.55 (92.5 tok/s measured vs 169 tok/s at the 192 GB/s ceiling).
+
+## hardware.json sources (checked 2026-12-14)
+- T4, L4, A10, A100 80GB PCIe: NVIDIA product pages (values quoted in each row's `source`).
+- RTX 4090: the product page has no bandwidth figure; 1008 GB/s comes from NVIDIA's Ada architecture whitepaper.
+- **GTX 1650 laptop: no official NVIDIA page still lists it** (the old URLs redirect to the laptop index). Bandwidth
+  is derived from NVML on this machine: 128-bit × 12 Gbps GDDR6 = 192 GB/s. `source_url` is empty, and this is flagged.
