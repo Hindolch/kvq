@@ -113,3 +113,10 @@ Each entry: what the PRD assumed, what the installed software actually does, and
 ## Decision (Hindol, 2026-12-14): recommendation = smallest GPU, no prices
 - The PRD's "cheapest GPU that fits" becomes **"smallest GPU that meets the target"**: the GPUs that fit and meet
   the per-user tok/s floor, ordered by VRAM, then bandwidth. No price data is used, so none needs sourcing or goes stale.
+
+## T4 results (Kaggle run, 2026-12-14)
+- Unzipped `results_t4.zip`, then moved `results_t4/t4` to `results/t4` (file contents unchanged).
+- `engine_version` on the T4 reads **`b1 (88405c1)`**: the notebook's `git clone --depth 1` gives llama.cpp's build-number
+  script (`git rev-list --count HEAD`) a single commit to count. The commit hash `88405c1` is the laptop's
+  `b13171 (88405c1af)`, so both tiers run the same source. The raw CSV is left as written.
+- Build variant `vmm+libcuda` (same VMM allocator as the laptop build), 39 min; idle VRAM on the Kaggle T4 = 448 MiB.
