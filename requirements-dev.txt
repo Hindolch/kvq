@@ -1,5 +1,0 @@
-# Only needed to execute the Kaggle notebook locally in DRY_RUN mode.
--r requirements.txt
-nbconvert>=7.0
-nbclient>=0.10
-ipykernel>=6.29

@@ -1,0 +1,20 @@
+# cmd: D:\comprint\llm-sizer\bin\llama-b13171\llama-server.exe -m D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-q4_k_m.gguf -ngl 99 -c 4096 --parallel 1 --host 127.0.0.1 --port 57386 -fit off --cache-ram 0 --cache-type-k q8_0 --cache-type-v q4_0 -fa on
+0.00.709.678 I srv  llama_server: initializing ...
+0.00.709.699 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.710.491 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.736.790 I srv    load_model: loading model 'D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-q4_k_m.gguf'
+0.00.939.947 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.02.146.406 I cmn          init: llama threadpool init, n_threads = 4
+0.02.382.853 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.02.382.953 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.02.387.407 I srv  server_run_i: model loaded
+0.02.387.517 I srv  server_on_li: listening on http://127.0.0.1:57386
+0.03.578.387 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.03.578.438 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.03.884.567 W ggml_cuda_flash_attn_ext_vec: no FlashAttention vector kernel compiled for K/V types q8_0-q4_0, converting K and V to f16 instead (slow). Add "q8_0-q4_0" to GGML_CUDA_FA_QUANTS to compile it.
+0.04.026.519 I slot print_timing: id  0 | task 0 | prompt eval time =     303.11 ms /    32 tokens (    9.47 ms per token,   105.57 tokens per second)
+0.04.026.528 I slot print_timing: id  0 | task 0 |        eval time =     144.93 ms /     8 tokens (   20.70 ms per token,    48.30 tokens per second)
+0.04.026.529 I slot print_timing: id  0 | task 0 |       total time =     448.04 ms /    40 tokens
+0.04.026.530 I slot print_timing: id  0 | task 0 |    graphs reused =          7
+0.04.026.531 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.04.026.575 I slot      release: id  0 | task 0 | stop processing: n_tokens = 39, truncated = 0

@@ -1,0 +1,21 @@
+# cmd: D:\comprint\llm-sizer\bin\llama-b13171\llama-server.exe -m D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf -ngl 99 -c 4096 --parallel 1 --host 127.0.0.1 --port 59119 -fit off --cache-ram 0 --cache-type-k q4_0 --cache-type-v q4_0 -fa on
+0.00.836.542 I srv  llama_server: initializing ...
+0.00.836.555 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.843.069 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.850.623 I srv    load_model: loading model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.00.966.696 W load_arch_hparams: Phi SWA is currently disabled - results might be suboptimal for some models (see https://github.com/ggml-org/llama.cpp/pull/13676)
+0.00.975.487 W load: control-looking token:      2 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.02.622.632 I cmn          init: llama threadpool init, n_threads = 4
+0.02.890.235 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 4096, kv_unified = 'false'
+0.02.890.382 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.02.893.010 I srv  server_run_i: model loaded
+0.02.893.131 I srv  server_on_li: listening on http://127.0.0.1:59119
+0.04.108.200 W common_chat_input_tokenize: token pieces do not match the text, parsing without token ids
+0.04.108.629 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.04.108.725 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.04.567.763 I slot print_timing: id  0 | task 0 | prompt eval time =     292.43 ms /    13 tokens (   22.49 ms per token,    44.45 tokens per second)
+0.04.567.769 I slot print_timing: id  0 | task 0 |        eval time =     166.55 ms /     8 tokens (   23.79 ms per token,    42.03 tokens per second)
+0.04.567.770 I slot print_timing: id  0 | task 0 |       total time =     458.98 ms /    21 tokens
+0.04.567.789 I slot print_timing: id  0 | task 0 |    graphs reused =          7
+0.04.567.796 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.04.567.841 I slot      release: id  0 | task 0 | stop processing: n_tokens = 20, truncated = 0

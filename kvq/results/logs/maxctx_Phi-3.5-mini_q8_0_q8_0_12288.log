@@ -1,0 +1,15 @@
+# cmd: D:\comprint\llm-sizer\bin\llama-b13171\llama-server.exe -m D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf -ngl 99 -c 12288 --parallel 1 --host 127.0.0.1 --port 64587 -fit off --cache-ram 0 --cache-type-k q8_0 --cache-type-v q8_0 -fa on
+0.01.163.845 I srv  llama_server: initializing ...
+0.01.163.860 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.01.168.906 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.01.177.834 I srv    load_model: loading model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.01.366.640 W load_arch_hparams: Phi SWA is currently disabled - results might be suboptimal for some models (see https://github.com/ggml-org/llama.cpp/pull/13676)
+0.01.374.511 W load: control-looking token:      2 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.05.459.530 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 2448.00 MiB on device 0: cudaMalloc failed: out of memory
+0.05.459.557 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate CUDA0 buffer of size 2566914048
+0.05.465.641 E llama_init_from_model: failed to initialize the context: failed to allocate buffer for kv cache
+0.05.465.787 E cmn  common_init_: failed to create context with model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.05.465.794 E cmn  common_init_: failed to create context with model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.05.466.085 E srv    load_model: failed to create_context with model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.05.466.457 I srv    operator(): operator(): cleaning up before exit...
+0.05.474.024 E srv  server_run_i: exiting due to model loading error

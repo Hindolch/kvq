@@ -1,0 +1,5 @@
+timestamp,gpu_name,engine_version,model,cache_type_k,cache_type_v,flash_attn,ctx,chunks,ppl,ppl_err,seconds,status,message,log
+2026-12-14T15:51:38+00:00,NVIDIA GeForce GTX 1650,b13171 (88405c1af),microsoft/Phi-3.5-mini-instruct,f16,f16,on,2048,40,5.9320,0.06885,561,ok,,logs\ppl_Phi-3.5-mini_f16_f16.log
+2026-12-14T16:01:04+00:00,NVIDIA GeForce GTX 1650,b13171 (88405c1af),microsoft/Phi-3.5-mini-instruct,q8_0,q8_0,on,2048,40,5.9313,0.06884,566,ok,,logs\ppl_Phi-3.5-mini_q8_0_q8_0.log
+2026-12-14T16:10:28+00:00,NVIDIA GeForce GTX 1650,b13171 (88405c1af),microsoft/Phi-3.5-mini-instruct,q4_0,q4_0,on,2048,40,6.0551,0.07046,564,ok,,logs\ppl_Phi-3.5-mini_q4_0_q4_0.log
+2026-12-14T16:19:52+00:00,NVIDIA GeForce GTX 1650,b13171 (88405c1af),microsoft/Phi-3.5-mini-instruct,q8_0,q4_0,on,2048,40,5.9475,0.06906,564,ok,,logs\ppl_Phi-3.5-mini_q8_0_q4_0.log

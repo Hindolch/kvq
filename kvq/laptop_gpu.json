@@ -1,0 +1,17 @@
+{
+  "gpu": {
+    "id": "laptop",
+    "name": "NVIDIA GeForce GTX 1650 (laptop, GDDR6, TU117M, PCI 0x1F9D)",
+    "vram_gb": 4,
+    "bandwidth_gbs": 192,
+    "measured_total_mib": 4096,
+    "source_url": "",
+    "source": "No official NVIDIA page still lists GTX 1650 laptop memory specs (checked 2026-12-14). Derived on this laptop: NVML nvmlDeviceGetMemoryBusWidth = 128 bit; nvidia-smi clocks.max.memory = 6001 MHz (GDDR6, x2 = 12 Gbps); 128/8 bytes x 12e9 = 192e9 B/s. memory.total = 4096 MiB (nvidia-smi)."
+  },
+  "calibration": {
+    "idle_mib": 158.0,
+    "overhead_bytes": -114050080.0,
+    "n_configs": 9
+  },
+  "provenance": "idle_mib and overhead_bytes were fitted by the earlier llm-sizer project on this laptop (median of loaded - idle - weights - KV over 9 Qwen2.5-1.5B configs, llama.cpp b13171). Inputs and fit: results/laptop/bench.csv and results/derived/calibration.json at https://github.com/Hindolch/llm-sizer/tree/llm-sizer-final"
+}

@@ -2,11 +2,8 @@ httpx>=0.27
 transformers>=4.44
 nvidia-ml-py>=12.535
 psutil>=5.9
-pandas>=2.1
 matplotlib>=3.8
-pydantic>=2.6
+pytest>=8.0
+# mock llama-server for the GPU-free tests
 fastapi>=0.110
 uvicorn>=0.29
-faker>=24.0
-pyyaml>=6.0
-pytest>=8.0

@@ -4,11 +4,6 @@ __pycache__/
 .pytest_cache/
 bin/
 models/
+data/
 *.gguf
-.ipynb_checkpoints/
-notebooks/*.nbconvert.ipynb
-results/dryrun/
-results/*dryrun*/
-results/test/
-notebooks/_kaggle_work/
 .server.pid

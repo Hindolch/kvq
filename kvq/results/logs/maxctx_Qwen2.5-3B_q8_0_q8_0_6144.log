@@ -1,0 +1,19 @@
+# cmd: D:\comprint\llm-sizer\bin\llama-b13171\llama-server.exe -m D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-q4_k_m.gguf -ngl 99 -c 6144 --parallel 1 --host 127.0.0.1 --port 57466 -fit off --cache-ram 0 --cache-type-k q8_0 --cache-type-v q8_0 -fa on
+0.00.733.659 I srv  llama_server: initializing ...
+0.00.733.694 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.735.165 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.749.505 I srv    load_model: loading model 'D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-q4_k_m.gguf'
+0.01.012.578 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.02.200.690 I cmn          init: llama threadpool init, n_threads = 4
+0.02.463.652 I srv    load_model: initializing, n_slots = 1, n_ctx_slot = 6144, kv_unified = 'false'
+0.02.463.903 W srv          init: --cache-idle-slots requires --cache-ram, disabling
+0.02.471.823 I srv  server_run_i: model loaded
+0.02.472.013 I srv  server_on_li: listening on http://127.0.0.1:57466
+0.03.592.163 I slot       select: id  0 | task -1 | selected slot by LRU, n_tokens = 0, t_last = -1
+0.03.592.213 I slot launch_slot_: id  0 | task 0 | processing task, is_child = 0
+0.04.051.876 I slot print_timing: id  0 | task 0 | prompt eval time =     304.93 ms /    32 tokens (    9.53 ms per token,   104.94 tokens per second)
+0.04.051.884 I slot print_timing: id  0 | task 0 |        eval time =     154.68 ms /     8 tokens (   22.10 ms per token,    45.25 tokens per second)
+0.04.051.885 I slot print_timing: id  0 | task 0 |       total time =     459.62 ms /    40 tokens
+0.04.051.886 I slot print_timing: id  0 | task 0 |    graphs reused =          7
+0.04.051.889 I slot print_timing: id  0 | task 0 |   graph reallocs =          0    /     0        (same size) / (changed size)
+0.04.051.963 I slot      release: id  0 | task 0 | stop processing: n_tokens = 39, truncated = 0

@@ -1,0 +1,16 @@
+# cmd: D:\comprint\llm-sizer\bin\llama-b13171\llama-server.exe -m D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf -ngl 99 -c 12288 --parallel 1 --host 127.0.0.1 --port 59174 -fit off --cache-ram 0 --cache-type-k q4_0 --cache-type-v q4_0 -fa on
+0.00.736.162 I srv  llama_server: initializing ...
+0.00.736.175 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.736.846 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.755.186 I srv    load_model: loading model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.00.864.930 W load_arch_hparams: Phi SWA is currently disabled - results might be suboptimal for some models (see https://github.com/ggml-org/llama.cpp/pull/13676)
+0.00.871.511 W load: control-looking token:      2 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.02.396.122 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 186.01 MiB on device 0: cudaMalloc failed: out of memory
+0.02.396.304 E ggml_gallocr_reserve_n_impl: failed to allocate CUDA0 buffer of size 195049600
+0.02.396.309 E graph_reserve: failed to allocate compute buffers
+0.02.407.612 E llama_init_from_model: failed to initialize the context: failed to allocate compute pp buffers
+0.02.407.621 E cmn  common_init_: failed to create context with model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.02.407.622 E cmn  common_init_: failed to create context with model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.02.407.631 E srv    load_model: failed to create_context with model 'D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf'
+0.02.407.657 I srv    operator(): operator(): cleaning up before exit...
+0.02.409.122 E srv  server_run_i: exiting due to model loading error

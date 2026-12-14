@@ -1,0 +1,13 @@
+# cmd: D:\comprint\llm-sizer\bin\llama-b13171\llama-perplexity.exe -m D:\comprint\llm-sizer\models\phi-3.5-mini-instruct\Phi-3.5-mini-instruct-Q4_K_M.gguf -f D:\comprint\llm-sizer\data\wikitext-2-raw\wiki.test.raw -c 2048 --chunks 40 -ngl 99 -fa on -fit off -ctk f16 -ctv f16
+0.01.602.992 W load_arch_hparams: Phi SWA is currently disabled - results might be suboptimal for some models (see https://github.com/ggml-org/llama.cpp/pull/13676)
+0.01.609.823 W load: control-looking token:      2 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.06.204.517 I cmn          init: llama threadpool init, n_threads = 4
+0.06.528.442 I 
+0.06.529.888 I system_info: n_threads = 4 (n_threads_batch = 4) / 8 | CUDA : ARCHS = 500,610,700,750,800,860,890,900 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.06.530.129 I perplexity: tokenizing the input ..
+0.07.566.963 I perplexity: tokenization took 1036.82 ms
+0.07.567.603 I perplexity: calculating perplexity over 40 chunks, n_ctx=2048, batch_size=2048, n_seq=1
+0.21.628.670 I perplexity: 14.06 seconds per pass - ETA 9.37 minutes
+[1]5.0561,[2]6.0880,[3]6.7347,[4]6.7561,[5]6.0591,[6]5.7983,[7]5.2136,[8]5.0304,[9]5.0605,[10]5.1958,[11]5.2757,[12]5.3507,[13]5.3343,[14]5.3721,[15]5.4918,[16]5.5787,[17]5.6575,[18]5.8138,[19]5.8597,[20]5.9441,[21]5.8838,[22]5.7661,[23]5.7946,[24]5.8669,[25]5.8377,[26]5.8634,[27]5.8436,[28]5.9187,[29]5.8983,[30]6.0110,[31]6.1133,[32]6.2063,[33]6.1828,[34]6.1290,[35]6.0787,[36]5.9973,[37]5.9654,[38]5.9471,[39]5.9467,[40]5.9320,
+9.20.581.413 I Final estimate: PPL = 5.9320 +/- 0.06885
+
