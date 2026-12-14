@@ -22,6 +22,14 @@ BENCH_COLUMNS = [
     "idle_vram_mb", "loaded_vram_mb", "peak_vram_mb", "status", "tokens_estimated", "notes",
 ]
 
+EXTRACT_COLUMNS = [
+    "run_id", "timestamp", "tier", "gpu_name", "engine_version", "model", "quant", "invoice_id", "template",
+    "mode", "json_valid", "n_correct", "all_correct",
+    "ok_invoice_number", "ok_invoice_date", "ok_vendor_name", "ok_vendor_gstin", "ok_buyer_name",
+    "ok_subtotal", "ok_tax_amount", "ok_total_amount",
+    "latency_ms", "prompt_tokens", "completion_tokens", "status", "notes",
+]
+
 # GGUF filename suffix per quant in the official Qwen/*-GGUF repos.
 QUANT_FILE_TAG = {"Q4_K_M": "q4_k_m", "Q8_0": "q8_0", "F16": "fp16"}
 

@@ -19,7 +19,13 @@ uv pip install --python .venv -r requirements.txt
     --model Qwen/Qwen2.5-1.5B-Instruct --quants Q4_K_M --concurrency 1
 ```
 
-Rows land in `results/laptop/bench.csv`, server logs in `results/laptop/logs/`. Re-running skips finished
+Invoice extraction check (writes `results/laptop/extract.csv`):
+
+```powershell
+.venv\Scripts\python -m sizer extract --tier laptop --binary bin\llama-b13171\llama-server.exe
+```
+
+Benchmark rows land in `results/laptop/bench.csv`, server logs in `results/laptop/logs/`. Re-running skips finished
 (config, rep) pairs.
 
 ## T4 tier (Kaggle)

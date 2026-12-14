@@ -22,3 +22,4 @@ extract:
   concurrency: 4
   n_invoices: 50
   seed: 42
+  ctx_per_slot: 1536            # longest invoice prompt + 400 output tokens fits (checked with the tokenizer)

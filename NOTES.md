@@ -62,3 +62,14 @@ Each entry: what the PRD assumed, what the installed software actually does, and
 - `huggingface_hub` (GGUF/config downloads) comes in with `transformers`; it is not a separate dependency.
 - `requirements-dev.txt` adds `nbconvert`/`ipykernel`, only to execute the notebook locally in DRY_RUN mode.
 - Local venv: Python 3.12 via `uv venv --python 3.12 .venv` (nothing installed globally).
+
+## Extraction check (sizer/invoices.py, sizer/extract_eval.py, `python -m sizer extract`)
+- b13171 accepts `response_format: json_schema` (it compiles the schema into a grammar), so `mode=json_schema` is
+  expected. The json_object fallback is exercised against the mock (`MOCK_REJECT_JSON_SCHEMA=1`).
+- The mode probe sends a dummy text, so no scored invoice starts with a warm prompt cache. The system prompt is
+  shared across invoices and does get cached inside a slot, as it would in production.
+- One launch per (model, quant) with 4 slots × 1536 ctx. Templated prompts are 403–549 tokens; output cap is 400.
+- Raw model outputs go to `results/<tier>/extract_raw/<run_id>.jsonl`, so every score traces to the model's text.
+- Scoring is the PRD's, strictly: names only forgive case and whitespace. In a laptop spot check (1.5B Q4_K_M,
+  8 invoices) the model copied "(GSTIN …)" into `buyer_name` on every template-B invoice. That is a
+  real model error, and it is scored as wrong.

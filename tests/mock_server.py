@@ -11,6 +11,7 @@ Behaviour (defaults can be set by env vars so the launcher passes nothing specia
   - usage in the final chunk when stream_options.include_usage, unless MOCK_NO_USAGE=1
   - MOCK_ERROR_RATE (0..1) of requests fail with HTTP 500; a body field "mock_fail": true always fails
   - response_format json_schema / json_object -> a JSON object with every schema property
+    (MOCK_REJECT_JSON_SCHEMA=1 answers json_schema with HTTP 400, to exercise the json_object fallback)
 """
 
 import argparse
@@ -87,6 +88,8 @@ def build_app(args):
         prompt_tokens = sum(len(str(m.get("content", "")).split()) for m in body.get("messages", []))
         max_tokens = int(body.get("max_tokens") or 16)
         rf = body.get("response_format") or {}
+        if rf.get("type") == "json_schema" and os.environ.get("MOCK_REJECT_JSON_SCHEMA") == "1":
+            return JSONResponse({"error": {"code": 400, "message": "json_schema not supported"}}, status_code=400)
         if rf.get("type") in ("json_schema", "json_object"):
             schema = (rf.get("json_schema") or {}).get("schema") if rf.get("type") == "json_schema" else None
             text = json.dumps(schema_skeleton(schema))
