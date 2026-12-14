@@ -1,0 +1,27 @@
+TAX INVOICE
+Luthra Engineering Works
+978, Parsa Chowk, Bhilwara 787680
+GSTIN: 35IRMVJ8876N4ZI    Phone: 05717847267
+
+Invoice No: INV/2026-27/7115
+Invoice Date: 2026-07-22
+Place of Supply: Assam
+
+Billed To:
+Andra Engineering Works
+51, Sabharwal Ganj, Hospet 107981
+GSTIN: 18ABEUT7875G5ZV
+
+Sr. Description                          Qty         Rate           Amount
+ 1. Hydraulic oil 20 L                    2 x     4,330.13 =       8,660.26
+ 2. Office chair, ergonomic               3 x     5,130.64 =      15,391.92
+ 3. Laptop 14in i5/16GB                   1 x    77,148.96 =      77,148.96
+ 4. Industrial safety gloves             31 x       249.22 =       7,725.82
+
+Taxable Value              INR 1,08,926.96
+IGST @ 18%                   INR 19,606.85
+Total GST                    INR 19,606.85
+Grand Total                INR 1,28,533.81
+
+Amount payable within 30 days. Subject to local jurisdiction.
+For Luthra Engineering Works - Authorised Signatory

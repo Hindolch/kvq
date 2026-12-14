@@ -1,0 +1,21 @@
+Buyer: Tara Enterprises (GSTIN 33ZYTPM8469P9ZX)
+Ship to: 89, Rao Chowk, Bidar 880932
+
+== INVOICE ==
+Bill #: GST/25/821          Dated: 2025-04-26
+Seller: Rastogi Exports
+Seller GSTIN: 02WLLON1698P2ZR
+Seller address: 81/967, Subramaniam Street, Bhilai 784864
+
+| Item | Qty | Unit price | Line total |
+|---|---|---|---|
+| Bearing 6205-2RS | 28 | 242.21 | 6,781.88 |
+| Stainless steel pipe 1in (6 m) | 31 | 2,403.32 | 74,502.92 |
+
+Sub-total: Rs. 81,284.80
+IGST @ 5%: Rs. 4,064.24
+Tax total: Rs. 4,064.24
+AMOUNT DUE: Rs. 85,349.04
+
+Bank: Thaker Bank, A/c 626985286947, IFSC ZZBM0408673
+E&OE.

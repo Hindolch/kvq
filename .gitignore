@@ -11,3 +11,4 @@ results/dryrun/
 results/*dryrun*/
 results/test/
 notebooks/_kaggle_work/
+.server.pid

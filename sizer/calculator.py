@@ -275,3 +275,119 @@ def rel_err(pred: float | None, meas: float | None) -> float | None:
     if pred is None or not meas:
         return None
     return (pred - meas) / meas
+
+
+# ---------------------------------------------------------------- end-to-end: calibrate, size, recommend
+
+PREDICT_FROM = "T4"  # unmeasured GPUs borrow this GPU's eta and overhead (PRD), and are labelled 'predicted'
+
+
+def bench_tiers(results_dir: Path, hardware: dict[str, dict]) -> dict[str, Path]:
+    """{gpu_id: results/<tier>/bench.csv} for every hardware row whose tier has a bench.csv."""
+    out = {}
+    for gid, g in hardware.items():
+        p = Path(results_dir) / str(g.get("tier", "")) / "bench.csv"
+        if g.get("tier") and p.exists():
+            out[gid] = p
+    return out
+
+
+def calibrate_all(results_dir: Path, grid: dict, hardware: dict[str, dict],
+                  models_dir: Path = DEFAULT_MODELS_DIR) -> tuple[dict, list[dict]]:
+    """Fit every measured GPU on the calibration models, then predict every measured config.
+    Returns (calibration dict, validation records)."""
+    from sizer.common import read_rows
+
+    calib_models = {m["id"] for m in grid["models"] if m.get("role") == "calibration"}
+    margin = grid.get("ctx_margin", 64)
+    tiers = bench_tiers(results_dir, hardware)
+    if not tiers:
+        raise FileNotFoundError(f"no results/<tier>/bench.csv under {results_dir} for any hardware.json tier")
+    recs_by_gpu = {gid: config_medians(read_rows(p)) for gid, p in tiers.items()}
+    models = sorted({r["model"] for recs in recs_by_gpu.values() for r in recs})
+    archs = {m: load_arch(m, models_dir) for m in models}
+
+    known_sizes: dict = {}
+    for recs in recs_by_gpu.values():
+        for r in recs:
+            if r.get("weight_bytes"):
+                known_sizes[(r["model"], r["quant"])] = r["weight_bytes"]
+    quants = sorted({q for _, q in known_sizes})
+    bpw = {q: fitted_bpw([(b, archs[m].n_params) for (m, qq), b in known_sizes.items() if qq == q]) for q in quants}
+
+    cal = {"calibration_models": sorted(calib_models), "predict_unmeasured_from": PREDICT_FROM,
+           "bpw_fit": bpw, "known_sizes": [[m, q, b] for (m, q), b in sorted(known_sizes.items())],
+           "sources": {gid: str(p) for gid, p in tiers.items()}, "gpus": {}}
+    for gid, recs in recs_by_gpu.items():
+        cal["gpus"][gid] = fit(recs, archs, hardware[gid], calib_models)
+
+    validation = []
+    for gid, recs in recs_by_gpu.items():
+        g, c = hardware[gid], cal["gpus"][gid]
+        for r in recs:
+            if r["status"] not in ("ok", "oom") or not r.get("weight_bytes"):
+                continue
+            row = {"gpu": gid, "tier": r["tier"], "model": r["model"], "quant": r["quant"],
+                   "concurrency": r["concurrency"], "split": "calibration" if r["model"] in calib_models else "holdout",
+                   "status": r["status"]}
+            if r["status"] == "oom":
+                r = {**r, "n_ctx_slot": llama_cpp_ctx(int(r["prompt_tokens"] + r["output_tokens"] + margin))}
+            p = predict_record(r, archs[r["model"]], g, c)
+            row.update(pred_vram_mib=p["pred_vram_mib"], pred_fits=p["pred_fits"],
+                       fit_check="match" if p["pred_fits"] == (r["status"] == "ok") else "MISMATCH")
+            if r["status"] == "ok":
+                meas_vram = (r["peak_vram_mb"] - r["idle_vram_mb"]) if r.get("peak_vram_mb") is not None \
+                    and r.get("idle_vram_mb") is not None else None
+                row.update(meas_vram_mib=meas_vram, err_vram=rel_err(p["pred_vram_mib"], meas_vram),
+                           meas_req_tok_s=r["req_tok_s_p50"], pred_req_tok_s=p["pred_req_tok_s"],
+                           err_req_tok_s=rel_err(p["pred_req_tok_s"], r["req_tok_s_p50"]),
+                           meas_agg_tok_s=r["agg_tok_s"], pred_agg_tok_s=p["pred_agg_tok_s"],
+                           err_agg_tok_s=rel_err(p["pred_agg_tok_s"], r["agg_tok_s"]))
+            validation.append(row)
+    return cal, validation
+
+
+def gpu_calibration(cal: dict, gpu_id: str) -> tuple[dict, str]:
+    """(fit for this GPU, 'measured' | 'predicted')."""
+    if gpu_id in cal["gpus"]:
+        return cal["gpus"][gpu_id], "measured"
+    src = cal.get("predict_unmeasured_from", PREDICT_FROM)
+    if src not in cal["gpus"]:
+        raise ValueError(f"{gpu_id} is unmeasured and needs {src}'s calibration, which is missing")
+    return {**cal["gpus"][src], "idle_mib": 0.0}, "predicted"
+
+
+def size(model_id: str, quant: str, ctx: int, users: int, gpu: dict, cal: dict,
+         models_dir: Path = DEFAULT_MODELS_DIR) -> dict:
+    """Everything `python -m sizer size` prints, for one GPU."""
+    arch = load_arch(model_id, models_dir)
+    known = {(m, q): b for m, q, b in cal.get("known_sizes", [])}
+    w, how = weight_bytes(arch, quant, models_dir, known, cal.get("bpw_fit"))
+    c, label = gpu_calibration(cal, gpu["id"])
+    ctx_slot = llama_cpp_ctx(ctx)
+    overhead = c["overhead_bytes"] or 0.0
+    v = vram(arch, w, ctx_slot, users, overhead)
+    usable = usable_bytes(gpu) - (c.get("idle_mib") or 0) * MIB
+    kv_read = arch.kv_bytes_per_token() * ctx  # conservative: every user at full context
+    per_user, agg = decode_speed(w, kv_read, users, gpu["bandwidth_gbs"] * 1e9, c["eta"])
+    return {"gpu": gpu["id"], "gpu_name": gpu["name"], "label": label, "model": model_id, "quant": quant,
+            "ctx": ctx, "ctx_slot": ctx_slot, "users": users, "weights_how": how, "weights_mib": w / MIB,
+            "kv_mib": v.kv / MIB, "overhead_mib": overhead / MIB, "total_mib": v.total / MIB,
+            "usable_mib": usable / MIB, "fits": fits(v.total, usable),
+            "max_users": max_users(arch, w, ctx_slot, overhead, usable),
+            "per_user_tok_s": per_user, "agg_tok_s": agg, "eta": c["eta"], "bandwidth_gbs": gpu["bandwidth_gbs"]}
+
+
+def recommend(model_id: str, quant: str, ctx: int, users: int, min_tok_s: float, hardware: dict[str, dict],
+              cal: dict, models_dir: Path = DEFAULT_MODELS_DIR) -> list[dict]:
+    """All GPUs, smallest first (VRAM, then bandwidth); 'meets' = fits and per-user tok/s >= min_tok_s.
+    The first row that meets is the recommendation (smallest GPU, not cheapest: no price data; see NOTES.md)."""
+    rows = []
+    for g in sorted(hardware.values(), key=lambda g: (g["vram_gb"], g["bandwidth_gbs"])):
+        s = size(model_id, quant, ctx, users, g, cal, models_dir)
+        s["meets"] = s["fits"] and s["per_user_tok_s"] >= min_tok_s
+        rows.append(s)
+    first = next((r for r in rows if r["meets"]), None)
+    for r in rows:
+        r["recommended"] = r is first
+    return rows

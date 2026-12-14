@@ -1,0 +1,35 @@
+# Scenario inputs for the README's GPU recommendation table. These are questions, not results:
+# every answer is computed by `python -m sizer recommend` from the calibration fitted on results/*/bench.csv.
+# min_tok_s = minimum decode tokens/s each user sees. Recommendation = smallest GPU (VRAM, then bandwidth)
+# that fits and meets min_tok_s.
+workloads:
+  - name: Single-user assistant
+    model: Qwen/Qwen2.5-1.5B-Instruct
+    quant: Q4_K_M
+    ctx: 4096
+    users: 1
+    min_tok_s: 15
+  - name: Team invoice extraction
+    model: Qwen/Qwen2.5-3B-Instruct
+    quant: Q4_K_M
+    ctx: 4096
+    users: 8
+    min_tok_s: 15
+  - name: Department assistant
+    model: Qwen/Qwen2.5-3B-Instruct
+    quant: Q8_0
+    ctx: 4096
+    users: 16
+    min_tok_s: 15
+  - name: Many users, long context
+    model: Qwen/Qwen2.5-3B-Instruct
+    quant: F16
+    ctx: 8192
+    users: 32
+    min_tok_s: 10
+  - name: Larger model (extrapolated, not measured)
+    model: Qwen/Qwen2.5-7B-Instruct
+    quant: Q4_K_M
+    ctx: 8192
+    users: 16
+    min_tok_s: 15

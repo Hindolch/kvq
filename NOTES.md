@@ -109,3 +109,7 @@ Each entry: what the PRD assumed, what the installed software actually does, and
 - RTX 4090: the product page has no bandwidth figure; 1008 GB/s comes from NVIDIA's Ada architecture whitepaper.
 - **GTX 1650 laptop: no official NVIDIA page still lists it** (the old URLs redirect to the laptop index). Bandwidth
   is derived from NVML on this machine: 128-bit × 12 Gbps GDDR6 = 192 GB/s. `source_url` is empty, and this is flagged.
+
+## Decision (Hindol, 2026-12-14): recommendation = smallest GPU, no prices
+- The PRD's "cheapest GPU that fits" becomes **"smallest GPU that meets the target"**: the GPUs that fit and meet
+  the per-user tok/s floor, ordered by VRAM, then bandwidth. No price data is used, so none needs sourcing or goes stale.
