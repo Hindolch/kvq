@@ -73,3 +73,13 @@ Each entry: what the PRD assumed, what the installed software actually does, and
 - Scoring is the PRD's, strictly: names only forgive case and whitespace. In a laptop spot check (1.5B Q4_K_M,
   8 invoices) the model copied "(GSTIN …)" into `buyer_name` on every template-B invoice. That is a
   real model error, and it is scored as wrong.
+
+## Kaggle build (first real run, 2026-12-14)
+- Kaggle now ships the **CUDA 13.0.88** toolkit (driver 580.178.04, Python 3.13, GCC 13.3), with 2× T4 on the host.
+- `cmake` failed: `Target "ggml-cuda" links to: CUDA::cuda_driver but the target was not found`, because the
+  system CMake's FindCUDAToolkit misses CUDA 13's library layout. The build cell now installs a current CMake
+  from pip and passes `-DCUDA_cuda_driver_LIBRARY=<libcuda.so>`. If configure still fails, it retries with
+  `-DGGML_CUDA_NO_VMM=ON` (no driver-library link; the CUDA memory pool falls back to the legacy allocator).
+  `env.json` records `build_variant`. Overhead measured under `no_vmm` may differ slightly from the laptop's VMM build.
+- `CUDA_DEVICE_ORDER=PCI_BUS_ID` is now set with `CUDA_VISIBLE_DEVICES=0`, so llama.cpp's device 0 is the GPU NVML
+  samples (index 0). nvidia-smi still lists both GPUs; `env.json` calls that `gpus_on_host`.
