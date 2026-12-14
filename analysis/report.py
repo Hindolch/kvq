@@ -2,7 +2,8 @@
 
     python analysis/report.py
 
-Writes results/derived/{calibration.json, validation.csv, tables.md} and figures/fig{1,2,3}_*.png.
+Writes results/derived/{calibration.json, validation.csv, tables.md}, figures/fig{1,2,3}_*.png, and the
+<!-- BEGIN/END generated:* --> blocks of README.md.
 Nothing here is typed by hand: every number comes from the CSVs, configs/hardware.json or configs/workloads.yaml.
 """
 
@@ -186,19 +187,25 @@ def fig3_quality_speed(ext: list[dict], recs_by_tier: dict, calib: set[str], con
     for ax, tier in zip(axes[0], tiers):
         speed = {(r["model"], r["quant"]): r["agg_tok_s"] for r in recs_by_tier[tier]
                  if r["status"] == "ok" and r["concurrency"] == conc}
-        for e in ext:
-            if e["tier"] != tier or e["status"] != "ok" or (e["model"], e["quant"]) not in speed:
-                continue
+        pts = sorted((speed[(e["model"], e["quant"])], e["all_fields"] * 100, e) for e in ext
+                     if e["tier"] == tier and e["status"] == "ok" and (e["model"], e["quant"]) in speed)
+        xmax = max(x for x, _, _ in pts) if pts else 1
+        placed: list[tuple[float, float, bool]] = []
+        for x, y, e in pts:
             st = model_style(e["model"], calib)
-            x, y = speed[(e["model"], e["quant"])], e["all_fields"] * 100
             ax.plot([x], [y], linestyle="none", marker=st["marker"], markersize=9, markeredgewidth=1.6,
                     color=QUANT_COLOR[e["quant"]], markerfacecolor=QUANT_COLOR[e["quant"]] if st["fill"] else "white")
-            ax.annotate(f"{short(e['model'])} {e['quant']}", (x, y), xytext=(6, 4), textcoords="offset points",
-                        fontsize=8, color=INK2)
+            # a label that would sit on a neighbour's label goes below its point instead
+            near = any(abs(x - px) < 0.2 * xmax and abs(y - py) < 8 and up for px, py, up in placed)
+            # a marker just to the right would sit under the label: put the label on the left instead
+            right = any(0 < px - x < 0.2 * xmax and abs(py - y) < 8 for px, py, _ in pts)
+            ax.annotate(f"{short(e['model'])} {e['quant']}", (x, y), xytext=(-6 if right else 6, -12 if near else 5),
+                        textcoords="offset points", fontsize=8, color=INK2, ha="right" if right else "left")
+            placed.append((x, y, not near))
         ax.set_title(TIER_TITLE.get(tier, tier), fontsize=11, loc="left")
         ax.set_xlabel(f"aggregate output tokens/s at {conc} concurrent users (bench)")
         ax.set_ylim(0, 105)
-        ax.set_xlim(left=0)
+        ax.set_xlim(0, xmax * 1.3)
         style_axes(ax)
     axes[0][0].set_ylabel("invoices with all 8 fields correct (%)")
     fig.legend(handles=legend_handles(models, calib), loc="lower center", ncol=5, frameon=False, fontsize=9)
@@ -286,25 +293,169 @@ def table_extract(ext: list[dict]) -> str:
                      "mean field accuracy"] + SCORED_FIELDS, rows)
 
 
-def table_recommend(workloads: list[dict], hw: dict, cal: dict, models_dir: Path) -> str:
-    rows = []
+def measured_check(gpu: dict, model: str, quant: str, users: int, floor: float, recs_by_tier: dict) -> tuple[bool, str]:
+    """(vetoed, text). A GPU is vetoed when its own measurement at <= `users` concurrent users is already below the
+    per-user floor, or did not fit. Per-user speed only falls with more users and longer contexts, so the measurement
+    at fewer users and 512-token prompts is an upper bound for the workload."""
+    recs = recs_by_tier.get(gpu.get("tier"), [])
+    same = [r for r in recs if r["model"] == model and r["quant"] == quant and r["concurrency"] <= users]
+    if not same:
+        return False, "not measured"
+    r = max(same, key=lambda r: r["concurrency"])
+    if r["status"] == "oom":
+        return True, f"did not fit at {int(r['concurrency'])} users"
+    v = r.get("req_tok_s_p50")
+    if v is None:
+        return False, "not measured"
+    return v < floor, f"{v:.1f} tok/s/user measured at {int(r['concurrency'])} users"
+
+
+def recommendations(workloads: list[dict], hw: dict, cal: dict, models_dir: Path, recs_by_tier: dict) -> list[dict]:
+    out = []
     for w in workloads:
+        rec = {"w": w, "gpu": None, "vetoed": []}
         try:
-            rs = recommend(w["model"], w["quant"], w["ctx"], w["users"], w["min_tok_s"], hw, cal, models_dir)
+            rows = recommend(w["model"], w["quant"], w["ctx"], w["users"], w["min_tok_s"], hw, cal, models_dir)
         except Exception as e:  # e.g. no internet for an unmeasured model's config.json
-            rows.append([w["name"], short(w["model"]), w["quant"], w["ctx"], w["users"], w["min_tok_s"],
-                         f"error: {e.__class__.__name__}", "", "", ""])
+            rec["error"] = e.__class__.__name__
+            out.append(rec)
             continue
-        rec = next((r for r in rs if r["recommended"]), None)
-        if rec is None:
-            rows.append([w["name"], short(w["model"]), w["quant"], w["ctx"], w["users"], w["min_tok_s"],
-                         "none in hardware.json", "", "", ""])
-            continue
-        basis = "measured GPU (own eta)" if rec["label"] == "measured" else "predicted (T4 eta)"
-        rows.append([w["name"], short(w["model"]), w["quant"], w["ctx"], w["users"], w["min_tok_s"], rec["gpu"],
-                     n(rec["per_user_tok_s"]), n(rec["agg_tok_s"], 0), basis])
+        for r in rows:  # smallest first
+            if not r["meets"]:
+                continue
+            vetoed, text = measured_check(hw[r["gpu"]], w["model"], w["quant"], w["users"], w["min_tok_s"],
+                                          recs_by_tier)
+            if vetoed:
+                rec["vetoed"].append(f"{r['gpu']} (predicted {r['per_user_tok_s']:.1f}; {text})")
+                continue
+            rec.update(gpu=r["gpu"], pred=r, check=text)
+            break
+        out.append(rec)
+    return out
+
+
+def table_recommend(recs: list[dict]) -> str:
+    rows = []
+    for rec in recs:
+        w = rec["w"]
+        head = [w["name"], short(w["model"]), w["quant"], w["ctx"], w["users"], w["min_tok_s"]]
+        if rec.get("error"):
+            rows.append(head + [f"error: {rec['error']}", "", "", "", ""])
+        elif rec["gpu"] is None:
+            rows.append(head + ["none in hardware.json", "", "", "", "; ".join(rec["vetoed"]) or ""])
+        else:
+            r = rec["pred"]
+            basis = "measured GPU" if r["label"] == "measured" else "predicted GPU (T4 eta)"
+            rows.append(head + [f"**{rec['gpu']}**", n(r["per_user_tok_s"]), n(r["agg_tok_s"], 0),
+                                f"{rec['check']} ({basis})", "; ".join(rec["vetoed"]) or "none"])
     return md_table(["workload", "model", "quant", "ctx/user", "users", "min tok/s/user", "smallest GPU that meets it",
-                     "predicted tok/s/user", "predicted aggregate tok/s", "basis"], rows)
+                     "predicted tok/s/user", "predicted aggregate tok/s", "measured check", "rejected by measurement"],
+                    rows)
+
+
+def wilson(k: int, n_: int, z: float = 1.96) -> tuple[float, float]:
+    if n_ == 0:
+        return (0.0, 0.0)
+    p = k / n_
+    d = 1 + z * z / n_
+    c = (p + z * z / (2 * n_)) / d
+    h = z * ((p * (1 - p) / n_ + z * z / (4 * n_ * n_)) ** 0.5) / d
+    return c - h, c + h
+
+
+def table_4bit(ext: list[dict]) -> tuple[str, list[str]]:
+    """All-fields-correct rate per quant with 95% Wilson intervals, and Q4_K_M minus F16."""
+    rows, sentences = [], []
+    by = {(e["tier"], e["model"], e["quant"]): e for e in ext}
+    for tier, model in dict.fromkeys((e["tier"], e["model"]) for e in ext):
+        cells, rate = [], {}
+        for q in QUANT_ORDER:
+            e = by.get((tier, model, q))
+            if not e or e["status"] != "ok":
+                cells.append("did not fit" if e and e["status"] == "oom" else "")
+                continue
+            k = round(e["all_fields"] * e["n"])
+            lo, hi = wilson(k, e["n"])
+            rate[q] = (e["all_fields"], lo, hi, e["field_acc"])
+            cells.append(f"{e['all_fields'] * 100:.0f}% [{lo * 100:.0f}–{hi * 100:.0f}]")
+        diff = ""
+        if "Q4_K_M" in rate and "F16" in rate:
+            d = (rate["Q4_K_M"][0] - rate["F16"][0]) * 100
+            overlap = rate["Q4_K_M"][1] <= rate["F16"][2] and rate["F16"][1] <= rate["Q4_K_M"][2]
+            diff = f"{d:+.0f} pts" + ("; 95% CIs overlap" if overlap else "; 95% CIs do not overlap")
+            if tier == "t4":
+                sentences.append(
+                    f"- **{short(model)}** on the T4: {rate['Q4_K_M'][0] * 100:.0f}% of invoices fully correct at "
+                    f"Q4_K_M vs {rate['F16'][0] * 100:.0f}% at F16 ({diff}). Mean field accuracy "
+                    f"{rate['Q4_K_M'][3] * 100:.1f}% vs {rate['F16'][3] * 100:.1f}%.")
+        fa = [f"{rate[q][3] * 100:.1f}%" if q in rate else "" for q in QUANT_ORDER]
+        rows.append([tier, short(model)] + cells + [diff] + fa)
+    table = md_table(["tier", "model", "Q4_K_M all fields [95% CI]", "Q8_0", "F16", "Q4_K_M − F16",
+                      "field acc. Q4_K_M", "Q8_0", "F16"], rows)
+    return table, sentences
+
+
+def grid_summary(results_dir: Path) -> str:
+    lines = []
+    for tier in tiers_present(results_dir):
+        rows = read_rows(results_dir / tier / "bench.csv")
+        latest = {}
+        for r in rows:
+            latest[(r["run_id"], r["rep"])] = r
+        st = [r["status"] for r in latest.values()]
+        configs = {r["run_id"] for r in latest.values()}
+        oom_cfg = sorted({f"{short(r['model'])} {r['quant']} c{r['concurrency']}" for r in latest.values()
+                          if r["status"] == "oom"})
+        g = next(iter(latest.values()))
+        lines.append(f"- **{tier}**: {g['gpu_name']}, llama.cpp `{g['engine_version']}`: {len(configs)} configs, "
+                     f"{len(st)} (config, rep) rows: {st.count('ok')} ok, {st.count('oom')} oom, "
+                     f"{st.count('error')} error" + (f". Did not fit: {', '.join(oom_cfg)}." if oom_cfg else "."))
+    return "\n".join(lines)
+
+
+def table_hands_on(recs_by_tier: dict) -> str:
+    rows = []
+    for tier, recs in recs_by_tier.items():
+        cmax = max(r["concurrency"] for r in recs)
+        for (m, q) in dict.fromkeys((r["model"], r["quant"]) for r in recs):
+            one = next((r for r in recs if r["model"] == m and r["quant"] == q and r["concurrency"] == 1), None)
+            top = next((r for r in recs if r["model"] == m and r["quant"] == q and r["concurrency"] == cmax), None)
+            if top is None or top["status"] != "ok":
+                rows.append([tier, short(m), q, "did not fit (oom)", "", "", ""])
+                continue
+            vram = top["peak_vram_mb"] - top["idle_vram_mb"]
+            rows.append([tier, short(m), q, n(one.get("req_tok_s_p50")) if one and one["status"] == "ok" else "",
+                         n(top.get("req_tok_s_p50")), n(top.get("agg_tok_s"), 0), n(vram, 0)])
+        cm = int(cmax)
+    return md_table(["GPU", "model", "quant", "1 user: tok/s", f"{cm} users: tok/s per user",
+                     f"{cm} users: aggregate tok/s", f"{cm} users: GPU memory MiB"], rows)
+
+
+def headline(validation: list[dict], cal: dict) -> str:
+    hold = [v for v in validation if v["split"] == "holdout" and v["status"] == "ok"]
+    vram = [abs(v["err_vram"]) for v in hold if v.get("err_vram") is not None]
+    one = [v["err_req_tok_s"] for v in hold if v["concurrency"] == 1 and v.get("err_req_tok_s") is not None]
+    fit_ok = sum(v["fit_check"] == "match" for v in validation)
+    etas = [(c["eta_min"], c["eta_max"]) for c in cal["gpus"].values()]
+    return (f"On the 3B holdout (never used for fitting) the calculator predicted GPU memory within "
+            f"{max(vram) * 100:.1f}% on every config (target 15%) and made the right fits / does-not-fit call on "
+            f"{fit_ok}/{len(validation)} configs. Single-user decode speed was off by {min(one) * 100:+.0f}% to "
+            f"{max(one) * 100:+.0f}% (target 30%, met on {sum(abs(e) <= 0.30 for e in one)}/{len(one)}): the one "
+            f"efficiency factor per GPU is fitted across 1, 4 and 8 users, and on the 1.5B runs alone it already "
+            f"spans {min(e[0] for e in etas):.2f}–{max(e[1] for e in etas):.2f}, because above one user decode stops "
+            f"being purely memory-bandwidth-bound.")
+
+
+def inject_readme(readme: Path, blocks: dict[str, str]) -> None:
+    import re
+
+    text = readme.read_text(encoding="utf-8")
+    for key, body in blocks.items():
+        pat = re.compile(rf"(<!-- BEGIN generated:{key} -->).*?(<!-- END generated:{key} -->)", re.S)
+        if not pat.search(text):
+            raise RuntimeError(f"README has no generated:{key} block")
+        text = pat.sub(lambda m: m.group(1) + "\n" + body.strip() + "\n" + m.group(2), text)
+    readme.write_text(text, encoding="utf-8")
 
 
 # ---------------------------------------------------------------- main
@@ -316,6 +467,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--grid", default=str(DEFAULT_GRID))
     ap.add_argument("--workloads", default=str(REPO_ROOT / "configs" / "workloads.yaml"))
     ap.add_argument("--figures-dir", default=str(REPO_ROOT / "figures"))
+    ap.add_argument("--readme", default=str(REPO_ROOT / "README.md"))
+    ap.add_argument("--no-readme", action="store_true", help="only write results/derived/ and figures/")
     a = ap.parse_args(argv)
 
     results_dir, models_dir = Path(a.results_dir), Path(a.models_dir)
@@ -347,17 +500,31 @@ def main(argv: list[str] | None = None) -> int:
         overhead = "n/a" if c["overhead_bytes"] is None else f"{c['overhead_bytes'] / MIB:,.0f} MiB"
         cal_lines.append(f"- **{gid}**: eta = {c['eta']:.3f} (range {c['eta_min']:.3f}–{c['eta_max']:.3f} over "
                          f"{c['n_configs']} 1.5B configs), overhead = {overhead}")
+    recs = recommendations(workloads, hw, cal, models_dir, recs_by_tier)
+    rec_table = table_recommend(recs)
+    t4bit, sentences = table_4bit(ext) if ext else ("_no extract.csv yet_", [])
     parts = [
         "<!-- generated by analysis/report.py from results/*/bench.csv and results/*/extract.csv; do not edit -->",
         "## Calibration", "\n".join(cal_lines),
         "## Calculator error (holdout = 3B, never used for fitting)", table_errors(validation),
         "### 3B holdout, single user", table_single_user(validation),
         "## Fit / no-fit check", table_fit(validation),
-        "## GPU recommendation (smallest GPU that meets the target)", table_recommend(workloads, hw, cal, models_dir),
+        "## GPU recommendation (smallest GPU that meets the target)", rec_table,
+        "## What 4-bit costs on invoice extraction", t4bit,
         "## Extraction check", table_extract(ext) if ext else "_no extract.csv yet_",
         "## Median per config", table_configs(recs_by_tier),
     ]
     (derived / "tables.md").write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+    if not a.no_readme:
+        inject_readme(Path(a.readme), {
+            "headline": headline(validation, cal),
+            "grid": grid_summary(results_dir) + "\n\n" + table_hands_on(recs_by_tier),
+            "calibration": "\n".join(cal_lines) + "\n\n" + table_errors(validation) + "\n\n" +
+                           table_single_user(validation) + "\n\n" + table_fit(validation),
+            "recommendation": rec_table,
+            "fourbit": "\n".join(sentences) + "\n\n" + t4bit,
+        })
+        print(f"updated generated blocks in {a.readme}")
     print(f"wrote {derived / 'tables.md'}, {derived / 'calibration.json'}, {derived / 'validation.csv'}")
     print(f"wrote figures to {figs} (fig3: {'yes' if has3 else 'skipped, no extraction data'})")
     return 0

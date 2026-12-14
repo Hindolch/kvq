@@ -120,3 +120,29 @@ Each entry: what the PRD assumed, what the installed software actually does, and
   script (`git rev-list --count HEAD`) a single commit to count. The commit hash `88405c1` is the laptop's
   `b13171 (88405c1af)`, so both tiers run the same source. The raw CSV is left as written.
 - Build variant `vmm+libcuda` (same VMM allocator as the laptop build), 39 min; idle VRAM on the Kaggle T4 = 448 MiB.
+
+## Simplification (Hindol, 2026-12-14)
+- Demo endpoint (`demo/`, PRD M6) removed on request; the repo tells two stories: hands-on measurement and the business answer.
+  `fastapi`/`uvicorn` stay in requirements because `tests/mock_server.py` uses them.
+- Tests kept: `test_bench.py`, `test_calculator.py`, `test_extract.py` (+ `mock_server.py`). The synthetic-results
+  pipeline/report tests and their fixture were dropped.
+- README result numbers live only inside `<!-- BEGIN/END generated:* -->` blocks that `analysis/report.py` rewrites from the CSVs.
+
+## What the full results taught us (numbers: README / results/derived/tables.md)
+- **Memory is predictable; decode speed with one eta per GPU is not.** The memory model meets its target on every holdout
+  config, and every fits / does-not-fit call is right, including the laptop's 3B F16 OOMs. Fitted across 1, 4 and 8 users
+  as the PRD specifies, eta absorbs multi-user slowdown (other users' prompt processing interleaves with decode steps; the
+  GPU leaves the bandwidth-bound regime), so single-user speed is under-predicted and multi-user speed over-predicted.
+  Fitting eta on the 1.5B single-user runs instead brings every 3B single-user holdout within 30%. That variant was examined
+  *after* seeing the holdout, so it is not adopted and the calculator is unchanged.
+- **The measured check in the recommendation table.** Because of that over-prediction at higher concurrency, `report.py`
+  rejects a measured GPU when its own measurement at <= the workload's users is already below the per-user floor. The
+  calculator's prediction is still shown next to it.
+- **Overhead differs by quant**, as suspected in M3: the fitted overhead is negative on both GPUs, and the residuals go
+  Q4_K_M under and F16 over. That matches llama.cpp keeping the input token-embedding table in host RAM, so the GPU holds
+  less than the GGUF file. The error stays inside the 15% target, so the model is unchanged.
+- **3B drops paise:** at Q8_0/F16 the 3B model often returns whole rupees (`122767` for `122767.05`), which the strict
+  ±0.01 scoring counts as wrong. That is why 3B Q4_K_M scores *above* 3B F16 here. With 50 invoices the 95% intervals overlap,
+  so "4-bit costs nothing measurable on this task" is the defensible reading, not "4-bit is better".
+- The laptop and T4 extraction results for the same config are near-identical (temperature 0, same engine commit), a
+  useful cross-check that the tiers ran the same software.

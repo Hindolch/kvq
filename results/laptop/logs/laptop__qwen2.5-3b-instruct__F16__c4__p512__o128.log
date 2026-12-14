@@ -1,0 +1,14 @@
+# cmd: bin\llama-b13171\llama-server.exe -m D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-fp16-00001-of-00002.gguf -ngl 99 -c 2816 --parallel 4 --host 127.0.0.1 --port 57122 -fit off --cache-ram 0
+0.00.649.530 I srv  llama_server: initializing ...
+0.00.649.542 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.650.271 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.666.986 I srv    load_model: loading model 'D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-fp16-00001-of-00002.gguf'
+0.00.922.899 W load: control-looking token: 128247 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.02.861.461 E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 5886.42 MiB on device 0: cudaMalloc failed: out of memory
+0.02.861.473 E ggml_backend_buft_alloc_buffer_n_default: failed to allocate CUDA0 buffer of size 6172360704
+0.02.925.122 E llama_model_load: error loading model: unable to allocate CUDA0 buffer
+0.02.925.132 E llama_model_load_from_file_impl: failed to load model
+0.02.925.417 E cmn  common_init_: failed to load model 'D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-fp16-00001-of-00002.gguf'
+0.02.925.426 E srv    load_model: failed to load model, 'D:\comprint\llm-sizer\models\qwen2.5-3b-instruct\qwen2.5-3b-instruct-fp16-00001-of-00002.gguf'
+0.02.925.466 I srv    operator(): operator(): cleaning up before exit...
+0.02.927.050 E srv  server_run_i: exiting due to model loading error
